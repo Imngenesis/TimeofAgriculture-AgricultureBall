@@ -68,17 +68,14 @@ func click(pos: Vector2):
 		vp.push_input(event, true)
 
 func tap(cmd: String, arg = null):
-	if cmd not in ["guide_next", "guide_crop", "incident_confirm", "incident_defend","field_choice"]: await read_discoveries()
+	if cmd not in ["guide_next", "guide_crop", "incident_confirm", "incident_defend"]: await read_discoveries()
 	await press_control(cmd, arg)
 
 func read_discoveries():
 	while game.dialog_key in ["guide", "incident"] and not failed:
 		if game.dialog_key == "incident":
 			if not check(game.paused, "event pauses the clock"): return
-			if sim.s.incidents.front().kind == "field_event":
-				var dispatch = sim.s.field_events.pending
-				await press_control("field_choice",[dispatch,0 if S.FieldEvents.shortfall(sim.s,dispatch,0) == "" else 1])
-			else: await press_control("incident_confirm")
+			await press_control("incident_confirm")
 			continue
 		var entry = sim.s.guide.queue.front()
 		if not check(game.paused, "discovery pauses the campaign"): return
@@ -119,7 +116,7 @@ func ticks(count: int):
 		game.sim_step()
 		if sim.s.turn != prior_turn:
 			var b = sim.s.last_ledger
-			var spent = b.build + b.maintenance + b.advance + b.eat + b.loss + b.sow + b.spoil + b.operations + b.imports + b.recruit + b.land + b.husbandry + b.explore + b.freight_out + b.research + b.get("field_cost",0)
+			var spent = b.build + b.maintenance + b.advance + b.eat + b.loss + b.sow + b.spoil + b.operations + b.imports + b.recruit + b.land + b.husbandry + b.explore + b.freight_out + b.research
 			if not check(b.opening + b.gather + b.crop + b.refund + b.exports + b.freight_in + b.livestock + b.seed_gifts + b.get("debug_supply", 0) - spent == b.ending, "seasonal food ledger reconciles"): return
 			var recent = sim.s.history
 			if not check(recent.size() == mini(sim.s.turn, 8) and recent.back() == [sim.s.turn - 1, b.gather + b.crop + b.refund + b.exports + b.freight_in + b.livestock + b.seed_gifts + b.get("debug_supply", 0), spent], "eight-season chart matches settled accounts"): return
@@ -514,7 +511,7 @@ func route(index: int):
 	route_num = index
 	if index == 1: game.start_game(game.saves.read("comparison"))
 	await tap("decision", index)
-	check( not game.paused and sim.s.pending == "", "decision resumes the clock")
+	check(not game.paused and sim.s.pending == "", "decision resumes the clock")
 	if index == 0: await build("levee", low)
 	await ticks(S.SEASON_TIME - sim.s.clock)
 	check(sim.s.flood_time > 0 and sim.s.flood_cells.has(low) == (index == 1), "placement changes flood reach")
@@ -633,7 +630,9 @@ func frontier_campaign():
 	await tap("inventory")
 	await tap("frontier_action", ["well", null])
 	await capture("beta-coast-water")
-	await tap("panel", "frontier"); await tap("frontier_tab", "探险")
+	await tap("survey_map")
+	var remote = V.LANDMARKS[1]
+	if not check(game.hud.find_button("territory_visit", 1) == null and not V.is_visible(s, remote), "unexplored territory has no enter button and is hidden from the map"): return
 	await tap("frontier_action", ["survey", [1, "粟"]])
 	if not check(s.pop == 8 and S.F.people_total(s) == 10 and sim.free_beds() == 0, "departing scouts reserve two beds"): return
 	await ticks(7)
@@ -641,8 +640,20 @@ func frontier_campaign():
 	game.show_title(); await tap("continue")
 	s = sim.s
 	if not check(s.frontier.missions.size() == 1 and s.frontier.region == 4, "coastal voyage survives saving and loading"): return
-	await ticks(25)
+	await ticks(24)
+	if not check(not V.is_visible(s, remote), "the land remains hidden until the team returns"): return
+	game.sim_step()
+	if not check(game.paused and game.dialog_key == "incident" and s.incidents.front().kind == "exploration", "first return pauses to announce the unlocked land"): return
+	await read_discoveries()
 	if not check(s.pop == 10 and s.frontier.samples["粟"] == [2, 2] and 1 in s.districts, "scouts return once with two millet parents"): return
+	await tap("survey_map")
+	await capture("beta-expeditions")
+	await tap("territory_visit", 1)
+	if not check(game.world.selected == remote and game.world.destination == V.center(remote), "enter management focuses the unlocked territory"): return
+	await choose_cell(remote)
+	await capture("beta-new-land")
+	await tap("territory_visit", 0)
+	if not check(game.world.selected == s.frontier.home and game.world.map_bounds.has_point(V.center(remote)), "home shortcut returns to the original camp within the expanded map"): return
 	await tap("panel", "frontier"); await tap("frontier_tab", "种圃"); await tap("atlas_crop", "粟")
 	await tap("frontier_action", ["trial", ["粟", 0]])
 	await learn("seed")
@@ -735,7 +746,7 @@ func lesson_campaign(practice: bool = false):
 	if practice:
 		if not check(game.dialog_key == "practice_done" and game.paused, "first harvest prompts the player to leave practice"): return
 		await tap("title")
-		if not check( not game.playing and not game.practicing and game.hud.find_button("continue") != null, "practice leads back to the title"): return
+		if not check(not game.playing and not game.practicing and game.hud.find_button("continue") != null, "practice leads back to the title"): return
 		if not check(previous_save == FileAccess.get_sha256(game.saves.folder.path_join("campaign.bin")) and previous_checkpoint == FileAccess.get_sha256(game.saves.folder.path_join("chapter.bin")), "practice preserves both development save files byte-for-byte"): return
 		report("PASS full eight-step Yangtze practice, first harvest, guided exit and save isolation")
 		game.shutdown(0)
@@ -743,7 +754,7 @@ func lesson_campaign(practice: bool = false):
 	await tap("panel", "study"); await choose_topic("drill")
 	await capture("formal-almanac")
 	await tap("closepanel"); await tap("panel", "frontier"); await tap("frontier_tab", "探险")
-	await tap("frontier_action", ["survey", [1, "稻"]]); await ticks(32)
+	await tap("frontier_action", ["survey", [3, "稻"]]); await ticks(32)
 	await tap("closepanel"); await tap("panel", "study"); await choose_topic("rice_1")
 	if not check(S.Study.discovered(s, "稻") and s.frontier.lines.has("稻"), "exploration opens new crop research and unlocks the original line"): return
 	await capture("formal-new-crop"); await tap("closepanel")
@@ -790,13 +801,14 @@ func v110_rules():
 	if not check(state.cells[39].soil == soil - 3 and state.weather.history.size() == 1, "prepared drought limits damage and is recorded"): return
 	var old = state.duplicate(true)
 	old.version = 5
+	old.cells.resize(V.VALLEY_CELLS)
 	old.frontier.merge({"pens": 1, "hens": 1, "goats": 1, "eggs": 1, "milk": 2, "manure": 0, "bedding": 0, "broods": {}}, true)
 	old.frontier.erase("yards")
 	old.erase("weather")
 	old.erase("guide")
 	var migrated = S.new()
 	migrated.restore(old)
-	if not check(migrated.s.version == 8 and yard_rules.total(migrated.s, "hens") == 1 and yard_rules.total(migrated.s, "milk") == 2, "old livestock and milk survive save migration"): return
+	if not check(migrated.s.version == S.SAVE_VERSION and yard_rules.total(migrated.s, "hens") == 1 and yard_rules.total(migrated.s, "milk") == 2, "old livestock and milk survive save migration"): return
 	report("PASS authored culture, first discoveries, weather defense and damage, pasture production, and legacy herd migration")
 	game.shutdown(0)
 
@@ -807,6 +819,14 @@ func curriculum_campaign():
 	var crop = S.F.START[sim.s.frontier.region]
 	await tap("guide_crop", crop)
 	if not check(game.hud.panel_key == "study" and game.hud.tech_key == S.Study.id(crop, 0), "crop discovery links to its research branch"): return
+	await choose_topic("seed")
+	var reading_view = game.hud.research_view
+	await tap("read_entry", "tech/驯化水稻")
+	var modal = game.hud.modal
+	if not check(game.dialog_key == "reading" and game.paused and modal.z_index > reading_view.nodes.seed.z_index and modal.z_index > reading_view.assist_lines.z_index, "the reading window covers both research cards and lines"): return
+	await capture("research-literature")
+	await tap("back")
+	if not check(game.hud.research_view == reading_view and game.hud.tech_key == "seed" and not game.paused, "closing literature restores the selected technology and clock"): return
 	await choose_topic("seed_selection")
 	await tap("study_focus")
 	await tap("focus_preview", "育种")
@@ -838,16 +858,16 @@ func curriculum_campaign():
 	if not check(view.assists.has(["plough", "machine"]) and view.assist_lines.links.has(["machine_pool", "combine"]), "optional assists have their own drawable edges"): return
 	var map_before = game.world.destination
 	var graph_before = graph.scroll_offset
-	game.pan_view(Vector2.LEFT, 0.2)
+	game.pan_view(Vector2.LEFT, 0.20)
 	if not check(graph_before.distance_to(graph.scroll_offset) > 30.0 and game.world.destination == map_before, "WASD motion pans only the technology view"): return
 	view.search.grab_focus()
 	var before = graph.scroll_offset
-	game.pan_view(Vector2.RIGHT, 0.2)
+	game.pan_view(Vector2.RIGHT, 0.20)
 	if not check(graph.scroll_offset == before, "typing in the search does not pan"): return
 	view.search.release_focus()
 	await capture("v118-research-home")
 	await tap("closepanel")
-	game.pan_view(Vector2.RIGHT, 0.2)
+	game.pan_view(Vector2.RIGHT, 0.20)
 	if not check(game.world.destination != map_before, "closing research restores map motion"): return
 	await key(KEY_T)
 	view = game.hud.research_view
@@ -868,56 +888,6 @@ func curriculum_campaign():
 	report("PASS V1.18 research home, camera routing, dashed links, search, prices and saved research")
 	game.shutdown(0)
 
-func history_replay():
-	for i in 3:
-		var id = S.FieldEvents.IDS[i]
-		sim.reset(0,0)
-		var s = sim.s
-		s.era = i+1; s.turn = 4; s.food = 40; s.seed = 8; s.stone = 10; s.wood = 20
-		s.tech = ["seed","fertilizer"] if i == 2 else ["seed"]
-		s.cells[38].kind = "academy"
-		var plots = []
-		for tile in V.CORE_CELLS:
-			if plots.size() == 2: break
-			if V.tier(tile) != 0 or s.cells[tile].kind != "": continue
-			var farm = s.cells[tile]
-			farm.kind = "farm"; farm.crop = true; farm.fertilized = i == 2
-			plots.append(tile); S.Roads.inherit_path(s,38,tile)
-		S.Roads.rebuild(s); sim.assign("t38",1)
-		for worker in s.workers: worker.travel = 0
-		if i == 1:
-			for cursor in range(1,100):
-				s.weather.rng = cursor
-				if "暑热" in S.Weather.outlook(s): break
-		s.field_events.rng = 2
-		s.ledger = sim.book(s.food+s.seed,s.wood,s.stone)
-		S.Guide.discover(s)
-		game.start_game(s.duplicate(true)); await read_discoveries()
-		game.sim_step()
-		if not check(game.dialog_key == "incident" and game.paused and sim.s.field_events.pending == id,"authentic historical offer " + id): return
-		var snapshot = game.saves.read("campaign")
-		if not check(snapshot.field_events.pending == id and snapshot.incidents.front().kind == "field_event","unresolved event and FIFO are saved " + id): return
-		game.show_title(); await press_control("continue")
-		if not check(sim.s.field_events.pending == id and game.dialog_key == "incident","reload resumes decision " + id): return
-		await capture("event-"+id)
-		var pick = [1,0,1][i]
-		await press_control("field_choice",[id,pick])
-		await read_discoveries()
-		if not check(sim.s.field_events.records[id].choice == pick and sim.s.field_events.pending == "","choice finalized once " + id): return
-		await tap("panel","log"); await tap("field_record",id)
-		if not check(game.dialog_key == "field_record" and game.hud.find_button("field_choice",[id,0]) == null,"archived choices read only"): return
-		await capture("archive-"+id); await tap("back")
-	await tap("panel","study"); await choose_topic("combine")
-	await tap("map_scope")
-	var view = game.hud.research_view
-	if not check(view.local_view and view.graph.get_connection_list().size() > 0,"compact local diagram"): return
-	await capture("research-local")
-	await tap("read_entry","paper/combine/3")
-	if not check(game.dialog_key == "reading","supplied article opens from a research node"): return
-	await capture("research-reading"); await tap("back")
-	report("PASS three historical events, live choices, autosave/reload, archive, compact diagram and attributed article")
-	game.shutdown(0)
-
 func event_replay():
 	game.start_game()
 	await read_discoveries()
@@ -934,14 +904,14 @@ func event_replay():
 	game.start_game(game.saves.read("campaign"))
 	if not check(game.dialog_key == "incident" and sim.s.incidents.front().kind == "food", "restore reopens unconfirmed event"): return
 	await read_discoveries()
-	if not check( not game.paused and sim.s.incidents.is_empty(), "last acknowledgment restores time"): return
+	if not check(not game.paused and sim.s.incidents.is_empty(), "last acknowledgment restores time"): return
 	var crop = "粟"
 	S.F.unlock_crop(sim.s, crop)
 	S.Guide.discover(sim.s)
 	game.present_events()
 	if not check(game.dialog_key == "guide" and game.paused, "a newly unlocked crop pauses development"): return
 	await tap("guide_crop", crop)
-	if not check( not game.paused and "crop/" + crop in sim.s.guide.read and game.hud.panel_key == "study", "crop acknowledgment resumes and opens its technology"): return
+	if not check(not game.paused and "crop/" + crop in sim.s.guide.read and game.hud.panel_key == "study", "crop acknowledgment resumes and opens its technology"): return
 	var state = sim.s
 	state.weather.threat = "旱灾"
 	state.weather.prepared = false
@@ -953,7 +923,7 @@ func event_replay():
 	await tap("incident_defend")
 	if not check(state.food == 18 and state.weather.prepared and game.paused and state.incidents.size() == 1, "defend confirms only the current event"): return
 	await tap("incident_confirm")
-	if not check( not game.paused and state.incidents.is_empty(), "the entire batch must be acknowledged"): return
+	if not check(not game.paused and state.incidents.is_empty(), "the entire batch must be acknowledged"): return
 	report("PASS event pauses, food shortages, crop discovery, saved queue, climate, defense and resume")
 	game.shutdown(0)
 
@@ -973,7 +943,7 @@ func console_replay():
 	view.search.text_changed.emit(view.search.text)
 	if not check("麦" not in view.filters and "wheat_1" not in view.nodes and view.locate.disabled, "unseen crops are absent from nodes, filters and search"): return
 	await choose_topic("seed_selection")
-	if not check( not is_instance_valid(game.hud.find_button("goto_tech", "wheat_1")), "unseen crops cannot leak through prerequisites"): return
+	if not check(not is_instance_valid(game.hud.find_button("goto_tech", "wheat_1")), "unseen crops cannot leak through prerequisites"): return
 	var clock = sim.s.time
 	await key(KEY_F2)
 	if not check(game.dialog_key == "", "F2 no longer toggles the console"): return
@@ -1005,8 +975,116 @@ func console_replay():
 	await submit_console("event drought")
 	if not check(sim.s.weather.threat == "旱灾" and game.dialog_key == "incident" and game.paused, "event command presents the real weather incident"): return
 	await tap("incident_confirm")
-	if not check( not game.paused and sim.s.time == clock, "closing console and confirming its events restores time"): return
+	if not check(not game.paused and sim.s.time == clock, "closing console and confirming its events restores time"): return
 	report("PASS debug command interface, validation, ledger, workers, tech, construction, discovery filtering and event flow")
+	game.shutdown(0)
+
+func agronomist_replay():
+	var m = S.new()
+	m.reset(1, 0)
+	var experts = S.Experts
+	var s = m.s
+	var legacy = s.duplicate(true)
+	legacy.version = 8
+	legacy.cells.resize(V.VALLEY_CELLS)
+	legacy.erase("agronomists")
+	legacy.science = 0
+	legacy.ledger.science = 0
+	legacy.incidents.clear()
+	m.restore(legacy)
+	s = m.s
+	if not check(s.version == S.SAVE_VERSION and s.agronomists.last_roll == s.turn and s.agronomists.arrived.is_empty(), "V1.20 save migrates without retroactive arrivals"): return
+	var base = experts.weights(m, S.SEASON_TIME)
+	if not check(base.size() == 2 and is_equal_approx(base.shennong + base.houji, 5.0), "the starting crop and era share one 5 percent draw"): return
+	if not check(experts.summon(m, "袁隆平") != "", "industrial agronomist requires the industrial era"): return
+	var rice = 39
+	var wheat = 37
+	var isolated = 40
+	for id in [rice, wheat, isolated]:
+		s.cells[id].kind = "farm"
+		s.cells[id].crop = true
+		s.cells[id].connected = id != isolated
+	S.F.unlock_crop(s, "麦")
+	s.frontier.plots[rice] = "稻"
+	s.frontier.plots[wheat] = "麦"
+	s.frontier.plots[isolated] = "稻"
+	for i in 3:
+		s.workers[i].job = "t%d" % [rice, wheat, isolated][i]
+		s.workers[i].travel = S.SEASON_TIME + 1 if i == 1 else 0
+	for i in S.SEASON_TIME: m.work()
+	if not check(s.agronomists.work == {"稻": S.SEASON_TIME}, "only actual farm labor enters the probability ledger"): return
+	var weighted = experts.weights(m, S.SEASON_TIME)
+	if not check(weighted.size() == 4 and is_equal_approx(weighted.shennong, 1.5) and is_equal_approx(weighted.demeter, 1.25), "one farmer-turn adds half a percentage point only to matching people"): return
+	if not check(not weighted.has("yuan_longping") and not weighted.has("shull"), "undiscovered crops and future eras cannot enter the draw"): return
+	S.Guide.discover(s)
+	game.start_game(s)
+	await read_discoveries()
+	await tap("panel", "frontier")
+	await tap("frontier_tab", "农学家")
+	var empty_labels = game.hud.drawer.find_children("*", "Label", true, false)
+	if not check(empty_labels.any(func(label): return label.text == "本局尚无农学家到访。"), "the farm's agronomist tab explains an empty roster"): return
+	await capture("farm-agronomists-empty")
+	s = sim.s
+	s.weather.rng = 3
+	s.frontier.envoy_rng = 1
+	s.agronomists.rng = 1
+	s.clock = S.SEASON_TIME - 1
+	s.food = 45
+	game.sim_step()
+	if not check(s.turn == 1 and s.agronomists.last_roll == 1 and s.agronomists.work.is_empty(), "actual season transition settles and clears labor exactly once"): return
+	if not check(s.agronomists.arrived == ["shennong"] and s.science == 10 and s.ledger.science == 10, "arrival carries ten usable notes and records the person"): return
+	if not check(game.dialog_key == "incident" and game.paused and s.incidents.front().kind == "agronomist" and s.incidents.front().date == sim.date(), "the new season opens the new arrival as a pausing event"): return
+	if not check(game.hud.drawer.find_child("Agronomist_shennong", true, false) != null, "an open farm roster updates when an agronomist arrives"): return
+	await capture("agronomist-arrival")
+	var frozen = s.time
+	game.sim_step()
+	game.start_game(game.saves.read("campaign"))
+	s = sim.s
+	if not check(s.time == frozen and s.science == 10 and game.dialog_key == "incident" and s.agronomists.arrived.size() == 1, "reloading a pending arrival freezes time and preserves a single grant"): return
+	await tap("incident_confirm")
+	if not check(not game.paused, "confirming the arrival resumes play: " + str([game.dialog_key, s.incidents, s.guide.queue, s.pending])): return
+	await tap("panel", "frontier")
+	await tap("frontier_tab", "农学家")
+	var profile = game.hud.drawer.find_child("Agronomist_shennong", true, false)
+	if not check(profile != null, "the arrived profile appears in the farm after reloading"): return
+	var words = profile.find_children("*", "Label", true, false).map(func(label): return label.text)
+	var person = experts.ROSTER.data.shennong
+	if not check("神农氏" in words and game.hud.U.wrap_text(person.bio) in words and game.hud.U.wrap_text("经营加成　" + experts.summary(sim, person)) in words, "the profile displays the name, biography and live effects"): return
+	if not check(game.hud.drawer.find_child("Agronomist_houji", true, false) == null, "the roster shows only agronomists who have arrived"): return
+	await capture("farm-agronomists-profile")
+	await key(KEY_T)
+	await tap("agronomists")
+	if not check(game.dialog_key == "agronomists" and game.paused and game.hud.modal.find_child("Agronomist_shennong", true, false) != null, "the research page uses the same profile"): return
+	await capture("agronomists-roster")
+	await tap("back")
+	var gather_limit = sim.forage_limit()
+	var arrived = s.agronomists.arrived.pop_back()
+	if not check(arrived == "shennong" and gather_limit == sim.forage_limit() + 3, "Shennong increases the actual gathering ceiling"): return
+	s.agronomists.arrived.append(arrived)
+	if not check(experts.summon(sim, "后稷") != "", "a second arrival in the same round is blocked"): return
+	s.turn += 1
+	if not check(experts.summon(sim, "后稷") == "", "a later arrival is recorded"): return
+	game.present_events()
+	await tap("incident_confirm")
+	await tap("closepanel")
+	await tap("panel", "frontier")
+	var latest = game.hud.drawer.find_child("Agronomist_houji", true, false)
+	var older = game.hud.drawer.find_child("Agronomist_shennong", true, false)
+	if not check(latest != null and older != null and latest.get_index() < older.get_index(), "the farm roster lists the most recent arrival first"): return
+	for id in [rice, wheat]:
+		m.s.cells[id].connected = true
+	experts.setup(m.s, true)
+	m.s.era = 3
+	m.s.turn += 1
+	m.s.weather.now = "阴"
+	var rice_base = m.expected_yield(rice)
+	var wheat_base = m.expected_yield(wheat)
+	if not check(experts.summon(m, "沙尔") != "", "industrial staff require a matching crop even with the right era"): return
+	if not check(experts.summon(m, "袁隆平") == "" and m.expected_yield(rice) == roundi(rice_base * 1.4) and m.expected_yield(wheat) == wheat_base, "Yuan adds forty percent to rice only"): return
+	m.s.turn += 1
+	m.s.cells[wheat].fertilized = true
+	if not check(experts.summon(m, "哈伯") == "" and m.expected_yield(wheat) == roundi((wheat_base + 9) * 1.2), "Haber increases both the applicable harvest boost and fertilizer gains"): return
+	report("PASS agronomist selection, seasonal arrival, reload, notes, production effects and the farm's empty, restored and multi-profile roster")
 	game.shutdown(0)
 
 func run(main, out: String):
@@ -1020,8 +1098,8 @@ func run(main, out: String):
 		await frames(10); await lesson_campaign(true);return
 	if "--console-test" in OS.get_cmdline_user_args():
 		await frames(10); await console_replay();return
-	if "--field-events-ui" in OS.get_cmdline_user_args():
-		await frames(8); await history_replay(); return
+	if "--agronomist-test" in OS.get_cmdline_user_args():
+		await frames(10); await agronomist_replay();return
 	if "--events-test" in OS.get_cmdline_user_args():
 		await frames(10); await event_replay();return
 	if "--research-ui" in OS.get_cmdline_user_args():
@@ -1060,7 +1138,7 @@ func run(main, out: String):
 	check(sim.assigned("t18") == 1 and sim.assigned("t73") == 0, "one worker transfers directly between sites")
 	await tap("closepanel")
 	await ticks(6 * S.SEASON_TIME)
-	check(sim.s.outcome == "lost" and sim.s.science == 0 and sim.s.pop < 10, "shortage reduces population, famine ends game, time grants no knowledge")
+	check(sim.s.outcome == "lost" and sim.s.science == sim.s.agronomists.gifted_notes and sim.s.pop < 10, "shortage reduces population and notes only come from arrivals")
 	await tap("retry")
 	await read_discoveries()
 	check(sim.s.turn == 0 and sim.s.food == S.E.DIFFICULTIES[0].food and sim.s.pop == 10 and sim.s.outcome == "" and sim.s.districts == [0], "chapter retry restores difficulty, regions and stocks")

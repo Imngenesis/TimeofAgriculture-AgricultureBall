@@ -161,7 +161,7 @@ func legacy(path: String, output: String):
 		var enrolled = old.workers[i].duplicate()
 		enrolled.farmer = true
 		expect(m.s.workers[i] == enrolled, "old save preserves worker assignment and adds enrollment")
-	expect(m.s.version == 8 and m.s.difficulty == old.get("difficulty", 1) and m.s.cells.size() == 180 and m.s.cells[0].has("condition"), "legacy campaign expands into the standard economy")
+	expect(m.s.version == Model.SAVE_VERSION and m.s.difficulty == old.get("difficulty", 1) and m.s.cells.size() == V.TOTAL_CELLS and m.s.cells[0].has("condition"), "legacy campaign expands into the standard economy")
 	for i in old.cells.size():
 		if old.cells[i].kind != "" or old.cells[i].project != "":
 			expect(old.cells[i].kind == m.s.cells[i].kind and old.cells[i].project == m.s.cells[i].project, "existing sites retain IDs")

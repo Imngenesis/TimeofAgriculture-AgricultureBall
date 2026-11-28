@@ -145,6 +145,7 @@ func open_crisis():
 	modal("crisis")
 
 func select(id: int, focus: bool = false):
+	if id >= 0 and not Valley.is_visible(sim.s, id): return
 	world.selected = id
 	edge_job = ""
 	hud.panel_key = ""
@@ -224,11 +225,10 @@ func command(cmd: String, arg = null):
 	if practicing and cmd in ["save", "continue", "load", "retry", "lesson_toggle", "lesson_open", "review_era", "advance"]: return
 	if dialog_key == "practice_intro" and cmd not in ["practice_begin", "title"]: return
 	if dialog_key == "practice_done" and cmd != "title": return
+	if dialog_key == "agronomists" and cmd != "back": return
 	if dialog_key == "debug_console" and cmd not in ["debug_run", "back"]: return
 	if dialog_key == "incident":
-		if sim.s.incidents.front().kind == "field_event":
-			if cmd != "field_choice": return
-		elif cmd not in ["incident_confirm", "incident_defend"]: return
+		if cmd not in ["incident_confirm", "incident_defend"]: return
 	elif playing:
 		if sim.s.pending != "" and cmd != "decision": return
 		if sim.s.outcome != "" and cmd not in ["retry", "title", "quit", "practice", "back", "debug_run"]: return
@@ -241,6 +241,8 @@ func command(cmd: String, arg = null):
 			if dialog_key == "practice_intro": close_modal()
 		"debug_console":
 			if dialog_key in ["", "pause"]: modal("debug_console")
+		"agronomists":
+			if dialog_key == "": modal("agronomists")
 		"debug_run":
 			if dialog_key != "debug_console": return
 			var report = DebugCommands.execute(sim, str(arg), world.selected, edge_job)
@@ -249,15 +251,6 @@ func command(cmd: String, arg = null):
 				Model.Guide.discover(sim.s)
 				if sim.s.pending != "" or not sim.s.incidents.is_empty() or not sim.s.guide.queue.is_empty() or sim.s.outcome != "":
 					close_modal()
-		"field_choice":
-			if dialog_key != "incident" or not arg is Array or arg.size() != 2: return
-			result = Model.FieldEvents.apply(sim,str(arg[0]),int(arg[1]))
-			if result == "":
-				close_modal(); write_save("campaign")
-				hud.notify("已记入农事簿 · " + Model.FieldEvents.COPY.data[arg[0]].choices[arg[1]].name)
-		"field_record":
-			if not sim.s.field_events.records.has(arg): return
-			hud.reading_key = arg; modal("field_record")
 		"incident_confirm", "incident_defend":
 			if dialog_key != "incident": return
 			if cmd == "incident_defend":
@@ -345,7 +338,13 @@ func command(cmd: String, arg = null):
 				"crew": hud.panel_key = "crew"
 				"science": hud.panel_key = "study"
 		"inventory": hud.panel_key = "economy";hud.economy_tab = "stocks"
-		"survey_map": hud.panel_key = "frontier";hud.frontier_tab = "探险"
+		"survey_map":
+			world.build_tool = "";hud.panel_key = "frontier";hud.frontier_tab = "探险"
+		"territory_visit":
+			var zone = int(arg)
+			if zone != 0 and zone not in sim.s.frontier.survey: return
+			world.build_tool = "";world.road_start = -1;world.road_end = -1
+			select(sim.s.frontier.home if zone == 0 else Valley.LANDMARKS[zone], true)
 		"shipping_map": hud.panel_key = "frontier";hud.frontier_tab = "运输";hud.freight_from = 0;hud.freight_to = arg
 		"site_reserve": result = sim.reserve(false, arg)
 		"field_seed":
@@ -353,7 +352,9 @@ func command(cmd: String, arg = null):
 			if result == "": hud.notify("已按本田下茬用量封存种粮。")
 		"frontier_action":
 			result = Model.F.action(sim, arg[0], arg[1])
-			if result == "": hud.notify(sim.s.frontier.last)
+			if result == "":
+				hud.notify(sim.s.frontier.last)
+				if arg[0] == "survey": write_save("campaign")
 		"difficulty":
 			if dialog_key != "difficulty" or int(arg) not in [0, 1, 2]: return
 			difficulty = int(arg)

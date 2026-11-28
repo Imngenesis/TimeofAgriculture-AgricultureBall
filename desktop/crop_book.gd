@@ -1,6 +1,7 @@
 extends RefCounted
 
 const V = preload("res://valley.gd")
+const Experts = preload("res://agronomists.gd")
 const NAMES = ["稻", "粟", "麦", "薯", "豆", "玉米"]
 const TITLES = ["水稻", "珍珠粟", "小麦", "马铃薯", "菜豆", "玉米"]
 const DESCRIPTIONS = [
@@ -23,6 +24,7 @@ const FORAGE = [[0, 0, 0, 0], [-2, 3, 0, -1], [2, 0, 0, 0], [0, 1, 1, -2], [1, 1
 const MUTATION = [[22, 5], [14, 12], [7, 22]]
 const SOURCES = ["丰穗系", "耐逆系"]
 const CODES = {"稻": "rice", "粟": "millet", "麦": "wheat", "薯": "potato", "豆": "bean", "玉米": "maize"}
+const NATIVE_TERRITORY = {"稻": 3, "粟": 1, "薯": 2}
 const BASE = {"稻": 7, "粟": 5, "麦": 8, "薯": 12, "豆": 4, "玉米": 10}
 const SEED = {"稻": 2, "粟": 1, "麦": 2, "薯": 3, "豆": 1, "玉米": 2}
 const FEED = {"稻": 0, "粟": 1, "麦": 0, "薯": 0, "豆": 0, "玉米": 2}
@@ -55,6 +57,7 @@ static func seed_cost(s: Dictionary, crop: String, kind: String) -> int:
 	var need = int(SEED[crop])
 	if kind == "丰穗系": need += 1
 	if kind == "耐逆系" or ("drill" in s.tech and crop in ["粟", "麦", "玉米"]): need -= 1
+	need -= int(Experts.bonuses(s, crop).get("seed_discount", 0))
 	return maxi(1, need)
 
 static func profiles(s: Dictionary):
@@ -70,8 +73,9 @@ static func known(s: Dictionary, crop: String, kind: String) -> Dictionary:
 static func method(s: Dictionary, crop: String, stage: int) -> bool:
 	return CODES[crop] + "_" + str(stage) in s.tech
 
-static func fodder(s: Dictionary, crop: String) -> int:
+static func fodder(s: Dictionary, crop: String, rotation: bool = false) -> int:
 	var extra = {"粟": 3, "豆": 1, "玉米": 4}.get(crop, 0) if method(s, crop, 3) else 0
+	if rotation: extra += int(Experts.bonuses(s, crop).get("rotation_feed", 0))
 	return FEED[crop] + extra
 
 
@@ -82,8 +86,25 @@ static func add_sample(f: Dictionary, crop: String, source: int, amount: int):
 	if not f.samples.has(crop): f.samples[crop] = [0, 0]
 	if f.samples[crop][source] < 12: f.samples[crop][source] = mini(12, f.samples[crop][source] + amount)
 
+static func site_biome(s: Dictionary, id: int) -> int:
+	var zone = V.territory(id)
+	return s.frontier.region if zone == 0 else V.BIOMES[zone]
+
+static func planting_reason(s: Dictionary, id: int, crop: String) -> String:
+	if not s.frontier.lines.has(crop): return "尚未发现%s，请先取得种源" % title(crop)
+	var zone = V.territory(id)
+	if zone > 0 and NATIVE_TERRITORY.get(crop, zone) != zone:
+		return "%s在探险新区仅适合种在%s" % [title(crop), V.TERRITORIES[NATIVE_TERRITORY[crop]]]
+	return ""
+
 static func field_species(s: Dictionary, id: int) -> String:
-	return s.frontier.plots.get(id, START[s.frontier.region])
+	var f = s.frontier
+	if f.plots.has(id): return f.plots[id]
+	var local = START[site_biome(s, id)]
+	if V.territory(id) > 0 and not f.lines.has(local):
+		for crop in NAMES:
+			if planting_reason(s, id, crop) == "": return crop
+	return local
 
 static func line(yield_bonus: int = 0, vigor: int = 0) -> Dictionary:
 	return {"yield_bonus": yield_bonus, "vigor": vigor}
@@ -93,8 +114,11 @@ static func roll(f: Dictionary) -> int:
 	return f.rng % 100
 
 static func trial_time(s: Dictionary, crop: String) -> int:
-	if s.frontier.lines.has(crop): return 30 if "crossbreeding" in s.tech else 40
-	return 32 if "foreign_introduction" in s.tech else 40
+	var duration = 40
+	if s.frontier.lines.has(crop) and "crossbreeding" in s.tech: duration = 30
+	elif not s.frontier.lines.has(crop) and "foreign_introduction" in s.tech: duration = 32
+	var discount = int(Experts.bonuses(s, crop).get("trial_discount", 0))
+	return maxi(1, roundi(duration * (100 - discount) / 100.0))
 
 static func mutation_odds(s: Dictionary) -> Array:
 	var odds = MUTATION[s.difficulty]
@@ -146,18 +170,19 @@ static func field_bonus(s: Dictionary, id: int) -> int:
 	var cultivar = cell.get("sown_variety", variety_name(s, id)) if cell.crop else variety_name(s, id)
 	if variety.is_empty(): variety = known(s, crop, cultivar)
 	var tier = V.tier(id)
+	var biome = site_biome(s, id)
 	var bonus = int(variety.yield_bonus) + (1 if method(s, crop, 1) else 0)
 	if cultivar == "丰穗系": bonus += 2
 	if cultivar == "耐逆系": bonus -= 1
 	match crop:
 		"稻": bonus += 3 if tier == 0 else 0
-		"粟": bonus += 4 if tier == 2 or f.region == 1 else 0
-		"麦": bonus += 4 if tier == 1 or f.region == 2 else 0
-		"薯": bonus += 5 if tier == 2 or f.region == 3 else 0
-		"玉米": bonus += 4 if tier == 1 or f.region == 5 else 0
-	var dry = f.region == 4 and f.water_short > 0
+		"粟": bonus += 4 if tier == 2 or biome == 1 else 0
+		"麦": bonus += 4 if tier == 1 or biome == 2 else 0
+		"薯": bonus += 5 if tier == 2 or biome == 3 else 0
+		"玉米": bonus += 4 if tier == 1 or biome == 5 else 0
+	var dry = biome == 4 and f.water_short > 0
 	if method(s, crop, 2):
-		var fits = {"稻": tier == 0, "粟": tier == 2 or cell.soil < 58, "麦": tier == 1 or f.region == 2, "薯": tier == 2 or f.region == 3, "豆": cell.care >= 30, "玉米": tier == 1 or f.region == 5}
+		var fits = {"稻": tier == 0, "粟": tier == 2 or cell.soil < 58, "麦": tier == 1 or biome == 2, "薯": tier == 2 or biome == 3, "豆": cell.care >= 30, "玉米": tier == 1 or biome == 5}
 		if fits[crop]: bonus += 4 if crop == "薯" else 3
 	if "deep_plowing" in s.tech and cell.soil >= 58: bonus += 2
 	if "intensive_planting" in s.tech and cell.care >= 36: bonus += 3
@@ -175,12 +200,15 @@ static func field_bonus(s: Dictionary, id: int) -> int:
 static func harvested(m, id: int):
 	var f = m.s.frontier
 	var crop = field_species(m.s, id)
+	var bonuses = Experts.bonuses(m.s, crop)
 	var delta_soil = SOIL[crop] + (4 if crop == "豆" and method(m.s, crop, 3) else 0)
+	delta_soil += int(bonuses.get("harvest_soil", 0))
 	if m.s.cells[id].harvests == 1 and "slash_burn" in m.s.tech: delta_soil -= 5
 	if crop in ["稻", "粟", "麦", "玉米"] and "straw_return" in m.s.tech: delta_soil += 3
 	if crop == "麦" and "danube_stubble" in m.s.tech: delta_soil += 3
 	m.s.cells[id].soil = clampi(m.s.cells[id].soil + delta_soil, 10, 96)
 	var samples = 2 if m.s.research_record.focus == "育种" else 1
+	samples += int(bonuses.get("samples", 0))
 	add_sample(f, crop, 0, samples)
 	if f.mutation_turn.get(crop, -1) == m.s.turn: return
 	f.mutation_turn[crop] = m.s.turn

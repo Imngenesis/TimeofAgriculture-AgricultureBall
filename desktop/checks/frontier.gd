@@ -46,7 +46,7 @@ func habitats_and_lines():
 		expect(V.tier(f.home) >= 0, "selected camp is on land")
 		var found = [C.START[region]]
 		for z in range(1, 4):
-			for crop in F.samples_at(m.s, z):
+			for crop in F.EXPEDITION_CROPS[z]:
 				if crop not in found: found.append(crop)
 		expect(found.size() == C.NAMES.size(), "all crops attainable in each ecosystem")
 		for z in 4: expect(V.tier(F.anchor(m.s, z)) >= 0, "all transport depots are on land")
@@ -116,9 +116,9 @@ func travel_and_storage():
 	var m = campaign(4)
 	var s = m.s
 	var f = s.frontier
-	act(m, "survey", [1, F.samples_at(s, 1)[0]])
+	act(m, "survey", [1, "粟"])
 	expect(s.pop == 8 and m.free_workers() == 8 and F.people_total(s) == 10 and F.incoming(s) == 2 and m.free_beds() == 0, "scouts use people and reserve their own beds")
-	expect(F.action(m, "survey", [1, F.samples_at(s, 1)[0]]) != "" and s.ledger.explore == 4, "duplicate departure cannot spend twice")
+	expect(F.action(m, "survey", [1, "粟"]) != "" and s.ledger.explore == 4, "duplicate departure cannot spend twice")
 	expect(m.farmer_count() == 8, "enrolled scouts leave the active farm roster")
 	clock_ticks(m, 12)
 	var copy = Model.new()
@@ -126,10 +126,10 @@ func travel_and_storage():
 	clock_ticks(copy, 19)
 	expect(copy.s.frontier.posts.is_empty() and copy.s.frontier.missions.size() == 1, "mid-journey save does not deliver early")
 	clock_ticks(copy, 1)
-	expect(copy.s.frontier.posts.has(1) and copy.s.pop == 10 and copy.s.frontier.samples[F.samples_at(copy.s, 1)[0]] == [2, 2], "explorers arrive once with both landraces")
-	expect(copy.farmer_count() == 10 and copy.s.frontier.lines.has(F.samples_at(copy.s, 1)[0]), "returning scouts keep enrollment and unlock a plantable original line")
+	expect(copy.s.frontier.posts.has(1) and copy.s.pop == 10 and copy.s.frontier.samples["粟"] == [2, 2], "explorers arrive once with both landraces")
+	expect(copy.farmer_count() == 10 and copy.s.frontier.lines.has("粟"), "returning scouts keep enrollment and unlock a plantable original line")
 	m = copy;s = m.s;f = s.frontier
-	act(m, "survey", [2, F.samples_at(s, 2)[0]])
+	act(m, "survey", [2, "薯"])
 	clock_ticks(m, 32)
 	for z in [1, 2]:
 		act(m, "road", [0, z])
@@ -275,11 +275,71 @@ func coast_and_animals():
 	m.queue_warning("blight", 37, "repeat")
 	expect(f.disease == first and first.tile == 39 and first.crop == "稻", "first plant disease creates one persistent field guide entry")
 
+func new_territories():
+	for id in V.TOTAL_CELLS:
+		var p = V.grid(id)
+		expect(V.id_at(p.x, p.y) == id and V.cell_at(V.center(id)) == id, "expanded map tile ID and pick geometry agree")
+		for dir in 6:
+			var other = V.nb(id, dir)
+			expect(other < 0 or V.nb(other, dir + 3) == id, "hex neighbors are reciprocal across the expedition boundary")
+	var m = campaign()
+	for biome in C.REGIONS.size():
+		m.reset(1, biome)
+		var s = m.s
+		for zone in range(1, V.TERRITORIES.size()):
+			var site = V.LANDMARKS[zone]
+			F.E.open_district(s, zone)
+			expect(not V.is_open(s, site) and m.build_reason("house", site) != "" and F.Roads.path(s, s.frontier.home, site).is_empty(), "a depot alone does not unlock remote territory")
+			act(m, "survey", [zone, F.EXPEDITION_CROPS[zone][0]])
+			var job = s.frontier.missions[0]
+			expect(job.path[-1].is_equal_approx(V.center(site)) and not V.is_visible(s, site), "outbound route targets the locked territory")
+			s.time = job.due
+			F.tick(m)
+			expect(V.is_open(s, site) and V.bounds(s).has_point(V.center(site)), "returning scouts expand the playable map and camera bounds")
+			expect(F.Roads.path(s, s.frontier.home, site).size() > 1, "all starting habitats can reach each revealed region")
+			for id in Model.EXPEDITION_SITES[zone]:
+				expect(s.cells[id].kind == Model.EXPEDITION_SITES[zone][id] and V.tier(id) >= 0, "local resource sites unlock on dry ground")
+	var farm = V.LANDMARKS[1]
+	m = campaign()
+	act(m, "survey", [1, "粟"])
+	m.s.time = 32
+	F.tick(m)
+	var s = m.s
+	var bin = F.E.warehouse(s, 1)
+	bin.merge({"food": 12, "seed": 2, "wood": 6, "stone": 3}, true)
+	s.tech.append("seed")
+	expect(F.Roads.build(s, 38, farm) == "" and s.cells[farm].connected, "ordinary roads connect the new farmland to the academy")
+	var home_food = s.food
+	expect(m.construct("farm", farm) == "" and bin.food == 12 - Model.BUILD.farm[2] and s.food == home_food, "new farms charge their local warehouse")
+	expect(m.finish_project("t" + str(farm)), "farm completes with the existing construction pipeline")
+	expect(F.action(m, "sow", [farm, "稻"]) != "" and F.action(m, "sow", [farm, "粟"]) == "", "new farmland enforces local crop suitability")
+	for k in 60: m.work()
+	expect(s.cells[farm].crop and bin.seed == 1 and s.seed == 0, "new fields consume their local seed stock")
+	var preharvest = bin.food
+	m.harvest()
+	expect(bin.food > preharvest and s.food == home_food, "new fields harvest into the local warehouse")
+	var wild_site = 220
+	s.cells[wild_site].picked = m.forage_limit(wild_site)
+	s.cells[wild_site].wildwork = 5
+	m.finish_season()
+	expect(s.cells[wild_site].picked == 0 and s.cells[wild_site].wildwork == 0, "new wild food sites replenish every season")
+	var legacy = s.duplicate(true)
+	legacy.version = 9
+	legacy.cells.resize(V.VALLEY_CELLS)
+	legacy.streets.clear()
+	var saves = Saves.new()
+	expect(saves.valid(legacy), "the previous build's save shape is accepted")
+	var migrated = campaign()
+	migrated.restore(legacy)
+	expect(saves.valid(migrated.s) and V.is_open(migrated.s, farm) and migrated.s.cells[wild_site].kind == "wild", "previous surveys restore mapped territories and resources")
+	expect(migrated.s.cells[38].kind == "academy" and migrated.s.frontier.posts[1] == bin, "migration retains existing construction and depot inventory")
+
 func run():
 	habitats_and_lines()
 	travel_and_storage()
 	envoy_and_field_plans()
 	local_production()
 	coast_and_animals()
-	if failures == 0: print("PASS six biomes, random birthplaces, crop discovery, breeding, mutations, saved expeditions, roads, colony migration, stocks, herds, freshwater and first disease")
+	new_territories()
+	if failures == 0: print("PASS six biomes, crop discovery, breeding, saved expeditions, three territories, geometry, local farming, save migration, roads, stocks, herds and freshwater")
 	quit(0 if failures == 0 else 1)

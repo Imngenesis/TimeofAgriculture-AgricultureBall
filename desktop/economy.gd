@@ -2,6 +2,7 @@ extends RefCounted
 
 const V = preload("res://valley.gd")
 const Town = preload("res://settlement.gd")
+const Experts = preload("res://agronomists.gd")
 const DIFFICULTIES = [
 	{"name": "丰年", "food": 42, "wood": 22, "stone": 12, "yield_pct": 115, "cost_pct": 75}, 
 	{"name": "常年", "food": 30, "wood": 16, "stone": 9, "yield_pct": 100, "cost_pct": 100}, 
@@ -94,11 +95,11 @@ static func settle(s: Dictionary):
 	if paid < due: s.organization = maxi(0, s.organization - 2)
 
 static func flows(b: Dictionary) -> Array:
-	return [b.gather + b.crop + b.refund + b.exports + b.get("freight_in", 0) + b.get("livestock", 0) + b.get("seed_gifts", 0) + b.get("debug_supply", 0), b.get("freight_out", 0) + b.get("husbandry", 0) + b.get("explore", 0) + b.get("research", 0) + b.get("field_cost",0) + b.eat + b.build + b.maintenance + b.sow + b.advance + b.loss + b.spoil + b.operations + b.imports + b.recruit + b.land]
+	return [b.gather + b.crop + b.refund + b.exports + b.get("freight_in", 0) + b.get("livestock", 0) + b.get("seed_gifts", 0) + b.get("debug_supply", 0), b.get("freight_out", 0) + b.get("husbandry", 0) + b.get("explore", 0) + b.get("research", 0) + b.eat + b.build + b.maintenance + b.sow + b.advance + b.loss + b.spoil + b.operations + b.imports + b.recruit + b.land]
 
 static func trade_price(s: Dictionary, buy: bool) -> int:
 	if buy: return 4 if "market_trade" in s.tech else 5
-	return 3 if s.research_record.focus == "经济" else 2
+	return (3 if s.research_record.focus == "经济" else 2) + int(Experts.bonuses(s).get("trade_food", 0))
 
 static func trade_reason(s: Dictionary, kind: String, buy: bool) -> String:
 	if kind == "feed" and not buy:

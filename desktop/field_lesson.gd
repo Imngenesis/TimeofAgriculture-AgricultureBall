@@ -22,7 +22,7 @@ static func done(m, step: int) -> bool:
 		0: return m.assigned("t19") + m.assigned("t42") + m.assigned("t60") >= 2 or s.first_crop
 		1: return m.Roads.root(s) >= 0
 		2: return s.cells[s.frontier.home].connected
-		3: return s.science >= 2 or "seed" in s.tech or s.study != ""
+		3: return s.science - s.agronomists.gifted_notes >= 2 or "seed" in s.tech or s.study != ""
 		4: return "seed" in s.tech
 		5: return field(m) >= 0 and s.cells[field(m)].connected
 		6:

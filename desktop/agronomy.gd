@@ -8,7 +8,7 @@ const ROOTS = {
 	"薯": ["留薯试种", "薯窖储藏"], "豆": ["选荚留种", "晾荚脱粒"], "玉米": ["选棒留种", "悬棒风干"]}
 
 const METHODS = {
-	"稻": [["选穗分藏", "秋收时先民不将谷粒一律归仓，而是专挑穗大粒饱、熟透不落者连穗割下，单晾单藏，与日常口粮分开保管，后世称“穗选留种”。此举既防荒年混食、断送下来年种源，又让不落粒、籽粒饱满的性状在逐代拣选中累积固定；把一穗从口粮里分出来，正是良种选育的起点。水稻基础收成增加 1。"], ["分畦插秧", "大水漫撒的早期水田，水深难匀、草苗难辨，收成全凭天时。先民把田划成宽窄一致的畦，畦间开沟引水，水层深浅可逐畦调节，旱能灌、涝能排；下种也不再扬手乱撒，而是按等距分株插秧入畦，株行成线。田分畦、秧成行之后，通风受光均匀、除草顺手，用种用水都省，水田自此由粗放转入精耕。低田水稻增收 3 粮。"], ["青田稻鱼共生", "浙江青田一带，农人在稻田里放养鲤鱼，俗名“田鱼”。稻田为鱼遮阴、供稻花虫饵，鱼群游动搅松田泥、啃食杂草与稻飞虱，鱼粪就地肥稻，稻鱼一田双收。因鱼不耐药，此法天然倒逼少施化肥农药，千年来自成一套生态农法，青田稻鱼共生系统亦入选首批全球重要农业文化遗产；难处是须常年保水、严控施药，田块与鱼种都得另作安排。连通灌渠的稻田秋收增 3 份口粮。"]], 
+	"稻": [["选穗分藏", "秋收时不将谷粒一律归仓，而是专挑穗大粒饱、熟透不落者连穗割下，单晾单藏，与日常口粮分开保管。水稻基础收成增加 1。"], ["分畦插秧", "、将田地划分为大小一致的畦，畦间开沟引水，水层深浅可逐畦调节。低田水稻增收 3 粮。"], ["青田稻鱼共生", "将田鱼养殖在水田中，水田为田鱼遮荫，提供庇护，田鱼搅动泥土、吞噬害虫，为水稻施肥。连通灌渠的稻田秋收增 3 份口粮。"]], 
 	"粟": [["辨穗选粟", "按穗形分开保留地方粟种，便于比较收成。珍珠粟基础收成增加 1。"], ["雨季错播", "分散雨季播期，减轻弱苗齐发的损失。高地或地力不足 58 的粟田增收 3 粮。"], ["草谷兼收", "谷穗与秸草分收，充分利用旱区收获。每块粟田秋收额外入库 3 饲料。"]], 
 	"麦": [["单穗选麦", "留取整穗小麦比较籽粒。小麦基础收成增加 1。"], ["条田匀播", "成行条播使群体疏密较一致。台地或麦区的麦田增收 3 粮。"], ["麦场精收", "分次归拢、清选落粒，减少麦粒损耗。每块有当地连通粮仓的麦田多收 4 粮。"]], 
 	"薯": [["块茎分级", "按块茎大小分别留种，减少出苗差异。马铃薯基础收成增加 1。"], ["高畦培土", "垄畦增加块茎生长空间。高地或安第斯的薯田多收 4 粮。"], ["窖藏留薯", "选择通风阴凉的窖室贮存块茎。有当地连通粮仓时，薯田免去 2 粮分拣损耗并多收 2 粮。"]], 
@@ -23,16 +23,16 @@ const BILLS = [[2, 0, 1, 0], [3, 1, 2, 0], [4, 1, 2, 1], [5, 2, 3, 2]]
 const HOURS = [16, 23, 31, 40]
 const LAND_OPTIONS = ["terrace", "rotate"]
 const ASSISTS = {
-	"seed_selection": ["crop_diversity"], 
-	"rice_2": ["stone_tools", "plough"], 
-	"terrace": ["stone_tools", "water_management"], 
-	"rotate": ["crop_diversity", "large_field_management"], 
-	"field_trials": ["crop_diversity", "weather_station"], 
-	"machine": ["plough", "large_field_management"], 
-	"precise": ["field_trials", "weather_station"], 
-	"fertilizer": ["precise"], 
-	"combine": ["machine_pool"], 
-	"seed_bank": ["crop_diversity", "regional_trials"], 
+	"seed_selection": ["crop_diversity"],
+	"rice_2": ["stone_tools", "plough"],
+	"terrace": ["stone_tools", "water_management"],
+	"rotate": ["crop_diversity", "large_field_management"],
+	"field_trials": ["crop_diversity", "weather_station"],
+	"machine": ["plough", "large_field_management"],
+	"precise": ["field_trials", "weather_station"],
+	"fertilizer": ["precise"],
+	"combine": ["machine_pool"],
+	"seed_bank": ["crop_diversity", "regional_trials"],
 	"harvest_network": ["large_field_management"]
 }
 const ASSIST_PERCENT = 20
@@ -66,7 +66,7 @@ static func aids(key: String) -> Array:
 	return ASSISTS.get(key, [])
 
 static func assisted(s: Dictionary, key: String) -> bool:
-	return aids(key).any( func(topic): return topic in s.tech)
+	return aids(key).any(func(topic): return topic in s.tech)
 
 static func discounted(amount: int) -> int:
 	return maxi(1, floori(amount * (100 - ASSIST_PERCENT) / 100.0)) if amount > 0 else 0
@@ -133,7 +133,7 @@ static func research_time(s: Dictionary, key: String, spec: Array) -> int:
 	return discounted(baseline) if assisted(s, key) else baseline
 
 static func limit(s: Dictionary, level: int) -> int:
-	return 7 + level * 2 + s.era * 3
+	return 7 + level * 2 + s.era * 3 + int(s.agronomists.gifted_notes)
 
 static func description(s: Dictionary, key: String, techs: Dictionary) -> String:
 	if key in ["seed", "dry"]:

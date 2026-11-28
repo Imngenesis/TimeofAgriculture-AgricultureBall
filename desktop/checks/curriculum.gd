@@ -194,6 +194,7 @@ func specialization_and_project(folder: String):
 	expect(s.study == "" and s.research_record.terms == 0 and [s.food, s.seed, s.science] == balance, "withdrawal clears progress without refund")
 	var fresh = Saves.new();fresh.folder = folder
 	var old = m.s.duplicate(true);old.version = 6;old.erase("research_record")
+	old.cells.resize(M.V.VALLEY_CELLS)
 	old.study = "precise";old.study_time = 11;old.weather.history = ["第4年 · 秋 · 旱灾 · 2 处受影响"]
 	fresh.put("chapter", old);fresh.put("campaign", old)
 	var alt = folder.path_join("legacy-test-%s" % Time.get_unix_time_from_system()) + "/"
@@ -204,6 +205,7 @@ func specialization_and_project(folder: String):
 	var previous = Saves.new();previous.folder = alt.path_join("v1.15") + "/"
 	DirAccess.make_dir_recursive_absolute(previous.folder)
 	var v115 = s.duplicate(true);v115.version = 7
+	v115.cells.resize(M.V.VALLEY_CELLS)
 	v115.birth_progress = 0
 	for w in v115.workers: w.erase("farmer")
 	v115.frontier.erase("envoy_rng")
@@ -222,13 +224,13 @@ func specialization_and_project(folder: String):
 	DirAccess.remove_absolute(v116_files.folder + "campaign.bin")
 	expect(v117.read("campaign").version == 7, "V1.17 prefers the latest previous campaign")
 	m.restore(v117.read("campaign"))
-	expect(m.s.version == 8 and m.farmer_count() == m.s.pop and m.assigned("t39") == 1, "V1.15 farm staffing is preserved during migration")
+	expect(m.s.version == M.SAVE_VERSION and m.farmer_count() == m.s.pop and m.assigned("t39") == 1, "V1.15 farm staffing is preserved during migration")
 	DirAccess.remove_absolute(previous.folder + "campaign.bin")
 	m.restore(v117.read("campaign"))
-	expect(m.s.version == 8 and m.s.research_record.focus == "" and m.s.study_time == 11 and m.s.science == old.science, "V1.10 campaign imports without charging active study")
+	expect(m.s.version == M.SAVE_VERSION and m.s.research_record.focus == "" and m.s.study_time == 11 and m.s.science == old.science, "V1.10 campaign imports without charging active study")
 	expect("旱灾" in m.s.research_record.hazards, "old hazard history restored")
 	expect(v117.put("campaign", m.s) and FileAccess.get_sha256(alt + "campaign.bin") == hash_before and legacy.read("campaign").version == 6, "new save leaves V1.10 original byte-identical")
-	expect(v117.read("campaign").version == 8, "continue prefers local V1.17 save")
+	expect(v117.read("campaign").version == M.SAVE_VERSION, "continue prefers the current campaign")
 
 func forecasts_and_hazards():
 	var m = campus(4)
@@ -262,7 +264,7 @@ func forecasts_and_hazards():
 		s.food = 2
 		s.weather.rng = sequence
 		m.finish_season()
-		expect(s.incidents.front().kind == "food" and s.incidents.front().description.contains("缺少 8 份"), "shortage event reports actual rations")
+		expect(s.incidents.any(func(item): return item.kind == "food" and item.description.contains("缺少 8 份")), "shortage event reports actual rations")
 		summer_hits += int(s.pending == "flood")
 	expect(summer_hits > 0 and summer_hits < 29, "summer flood is possible but not guaranteed")
 	m = campus(4)

@@ -74,7 +74,7 @@ static func habitats(h, body):
 
 static func tabs(h, v):
 	var group = U.box(false, 5);v.add_child(group)
-	for tab in ["种圃", "探险", "牧场", "运输"]:
+	for tab in ["种圃", "探险", "牧场", "运输", "农学家"]:
 		choice(h, group, tab, "frontier_tab", tab, h.frontier_tab == tab)
 
 static func draw(h, v):
@@ -83,8 +83,33 @@ static func draw(h, v):
 		"探险": survey(h, v)
 		"牧场": livestock(h, v)
 		"运输": freight(h, v)
+		"农学家":
+			agronomists(h, v)
+			return
 	v.add_child(U.rule())
 	v.add_child(U.label(h.sim.s.frontier.last, 13, U.GOLD, true))
+
+static func agronomists(h, v):
+	var m = h.sim
+	var arrived: Array = m.s.agronomists.arrived
+	if arrived.is_empty():
+		v.add_child(U.label("本局尚无农学家到访。", 16, U.DIM, true))
+		return
+	v.add_child(U.label("已到访 %d 人" % arrived.size(), 14, U.DIM))
+	for i in range(arrived.size() - 1, -1, -1):
+		var id: String = arrived[i]
+		var person: Dictionary = m.Experts.ROSTER.data[id]
+		var card = PanelContainer.new()
+		card.name = "Agronomist_" + id
+		card.add_theme_stylebox_override("panel", U.style(Color("#192e2a"), Color("#3b554b"), 1, 4))
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(card)
+		var detail = U.box(true, 6)
+		U.inset(card, 12).add_child(detail)
+		detail.add_child(h.title_label(person.name, 21, U.GOLD))
+		detail.add_child(U.label(person.place + "　·　" + person.period, 14, U.DIM, true))
+		detail.add_child(U.label(person.bio, 16, U.TEXT, true))
+		detail.add_child(U.label("经营加成　" + m.Experts.summary(m, person), 15, U.GREEN, true))
 
 static func crops(h, v):
 	var s = h.sim.s
@@ -131,23 +156,32 @@ static func disease(v, entry):
 	v.add_child(U.label("田间病害记录　·　" + C.title(entry.crop), 17, U.WARN))
 	v.add_child(U.label(SYMPTOM[C.NAMES.find(entry.crop)] + " " + entry.date + "在" + V.address(entry.tile) + "首次发现。共用秧圃覆盖的在田作物受影响，巡田能保住更多收成。", 14, U.TEXT, true))
 
-static func survey(h, v):
+static func survey(h, parent):
 	var s = h.sim.s
-	v.add_child(U.label("出行需两名空闲居民、4 粮、1 木。32 秒后队员返回，营地为他们保留床位。", 15, U.TEXT, true))
-	v.add_child(U.label("探险队可以发现指定作物。每季季末也有 %d%% 的机会由邻聚落使者带来一种尚未获得的作物。" % F.ENVOY_CHANCE, 14, U.DIM, true))
+	var inset = MarginContainer.new()
+	inset.add_theme_constant_override("margin_right", 12)
+	parent.add_child(inset)
+	var v = U.box(true, 7)
+	inset.add_child(v)
+	v.add_child(U.label("每次派两名空闲居民，消耗 4 口粮、1 木料。32 秒后归来，首次勘探会开放当地地块。", 15, U.TEXT, true))
+	v.add_child(U.label("新区可采集、耕种和建设。建造与播种用当地仓库的物资，可从「运输」调拨。", 14, U.DIM, true))
 	if s.frontier.has("envoy_last"): v.add_child(U.label(s.frontier.envoy_last, 14, U.GOLD, true))
-	for z in range(1, 4):
+	for z in range(1, V.TERRITORIES.size()):
 		v.add_child(U.rule())
 		var top = U.box(false, 6);v.add_child(top)
-		top.add_child(U.label(V.SECTORS[z], 18, U.GOLD));top.add_child(U.space())
-		top.add_child(U.label("已开放" if z in s.districts else "待开拓", 14, U.DIM))
-		v.add_child(U.label(F.LOCAL[z], 13, U.DIM))
+		top.add_child(U.label(V.TERRITORIES[z], 18, U.GOLD));top.add_child(U.space())
+		if z in s.frontier.survey:
+			top.add_child(h.btn("进入经营", "territory_visit", z, true))
+		else:
+			top.add_child(U.label("待勘探", 14, U.DIM))
+		v.add_child(U.label("物资仓库 · " + V.SECTORS[z], 13, U.DIM))
+		for j in s.frontier.missions:
+			if j.kind == "survey" and j.to == z:
+				countdown(h, v, "寻找" + C.title(j.crop) + "　剩余 %d 秒", j.due, U.GREEN)
 		var options = U.box(false, 5);v.add_child(options)
-		for crop in F.samples_at(s, z):
+		for crop in F.EXPEDITION_CROPS[z]:
 			var title = ("采集%s种源" if s.frontier.lines.has(crop) else "寻找%s") % C.title(crop)
 			action(h, options, title, "survey", [z, crop])
-	for j in s.frontier.missions:
-		if j.kind == "survey": countdown(h, v, V.SECTORS[j.to] + "队 · 带回" + C.title(j.crop) + "　剩余 %d 秒", j.due, U.GREEN)
 
 static func livestock(h, v):
 	var s = h.sim.s

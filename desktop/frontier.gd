@@ -14,6 +14,7 @@ const LOCAL_HOME = [28, 20, 27, 45, 29, 36]
 const GOODS = ["food", "seed", "wood", "stone", "feed"]
 const LABEL = {"food": "口粮", "seed": "种粮", "wood": "木料", "stone": "石料", "people": "居民", "feed": "饲料"}
 const LOCAL = ["营地仓库", "每人每季产 1 粮、2 木", "每位得到口粮的居民采 2 石", "每位农户每季产 2 粮，每用 1 种再增 2 粮"]
+const EXPEDITION_CROPS = [[], ["粟", "玉米"], ["薯", "麦"], ["稻", "豆"]]
 const ENVOY_CHANCE = 25
 const ENVOY_SEED = 2
 const BOOK = ["husbandry", "livestock", "explore", "freight_in", "freight_out", "eggs", "milk", "dairy_loss"]
@@ -39,12 +40,6 @@ static func migrate_residents(s: Dictionary):
 static func anchor(s: Dictionary, zone: int) -> int:
 	return s.frontier.home if zone == 0 else POSTS[zone]
 
-static func samples_at(s: Dictionary, zone: int) -> Array:
-	var pool = Crops.NAMES.duplicate()
-	pool.erase(START[s.frontier.region])
-	var offset = (zone - 1) * 2
-	return [pool[offset % pool.size()], pool[(offset + 1) % pool.size()]]
-
 static func incoming(s: Dictionary) -> int:
 	var reserved = 0
 	for j in s.frontier.missions:
@@ -61,9 +56,9 @@ static func people_total(s: Dictionary) -> int:
 static func road_key(a: int, b: int) -> String:
 	return "%d-%d" % [mini(a, b), maxi(a, b)]
 
-static func route_points(s: Dictionary, a: int, b: int) -> PackedVector2Array:
+static func route_points(s: Dictionary, a: int, b: int, destination: int = -1) -> PackedVector2Array:
 	var start = V.center(anchor(s, a))
-	var end = V.center(anchor(s, b))
+	var end = V.center(anchor(s, b) if destination < 0 else destination)
 	var bends = V.crossing(start, end)
 	var path = PackedVector2Array([start])
 	for i in bends.size() - 1:
@@ -129,10 +124,11 @@ static func reason(m, cmd: String, arg) -> String:
 		"trial": return Crops.trial_reason(s, arg[0], arg[1])
 		"sow":
 			var id = int(arg[0])
-			if id < 0 or id >= s.cells.size() or not f.lines.has(arg[1]) or s.cells[id].kind != "farm": return "请选择已建成的农田和已解锁作物"
+			if not V.is_open(s, id) or s.cells[id].kind != "farm": return "请选择已建成的农田"
+			return Crops.planting_reason(s, id, arg[1])
 		"survey":
 			var z = int(arg[0])
-			if z < 1 or z > 3 or arg[1] not in samples_at(s, z): return "请选择营地外的一处种源"
+			if z < 1 or z >= V.TERRITORIES.size() or arg[1] not in EXPEDITION_CROPS[z]: return "请选择要勘探的区域和作物"
 			for job in f.missions:
 				if job.kind == "survey" and job.to == z: return "该地已有队伍在途中"
 			if s.pop <= 2 or m.free_workers() < 2: return "需两名空闲居民，营地至少留一人"
@@ -244,14 +240,14 @@ static func action(m, cmd: String, arg) -> String:
 			f.last = V.address(id) + "下茬安排种植" + Crops.title(arg[1]) + "。"
 		"survey":
 			var z = int(arg[0])
-			var path = route_points(s, 0, z)
+			var path = route_points(s, 0, z, V.LANDMARKS[z])
 			s.food -= 4
 			s.ledger.explore += 4
 			E.supply(s, "wood", -1)
 			var farmers = depart_resident(m, 0) + depart_resident(m, 0)
 			f.missions.append({"kind": "survey", "key": "people", "amount": 2, "farmers": farmers, "from": 0, "to": z, "crop": arg[1], 
 				"start": s.time, "due": s.time + 32, "path": path})
-			f.last = "两人启程，32 秒后带着种源返回。"
+			f.last = "两人启程前往%s，32 秒后返回。" % V.TERRITORIES[z]
 		"road":
 			Roads.build(s, anchor(s, arg[0]), anchor(s, arg[1]))
 			f.last = V.SECTORS[arg[0]] + "至" + V.SECTORS[arg[1]] + "的道路已通车。"
@@ -281,14 +277,22 @@ static func tick(m):
 		if s.time < j.due: continue
 		if j.kind == "survey":
 			E.open_district(s, j.to)
-			if j.to not in f.survey: f.survey.append(j.to)
+			var first_visit = j.to not in f.survey
+			if first_visit:
+				f.survey.append(j.to)
+				m.reveal_territory(j.to)
 			arrive_residents(m, 0, j.amount, j.farmers)
 			var discovered = unlock_crop(s, j.crop)
 			var samples = 3 if "foreign_introduction" in s.tech else 2
 			Crops.add_sample(f, j.crop, 0, samples)
 			Crops.add_sample(f, j.crop, 1, samples)
-			f.last = "%s勘探归来，带回%s丰穗、耐逆种源各 %d 份。" % [V.SECTORS[j.to], Crops.title(j.crop), samples]
-			if discovered: f.last += "农田已可安排种植。"
+			f.last = "%s探险队归来，带回%s丰穗、耐逆种源各 %d 份。" % [V.TERRITORIES[j.to], Crops.title(j.crop), samples]
+			if first_visit:
+				var description = f.last
+				if discovered: description += "农田已可安排种植。"
+				description += "%s已开放，可从探险图进入经营。当地物资由%s仓库供应。" % [V.TERRITORIES[j.to], V.SECTORS[j.to]]
+				m.queue_incident("新区开放 · " + V.TERRITORIES[j.to], description, "exploration")
+				f.last = "%s已开放，带回%s种源。" % [V.TERRITORIES[j.to], Crops.title(j.crop)]
 		else:
 			if j.key == "people": arrive_residents(m, j.to, j.amount, j.farmers)
 			else: exchange(m, j.to, j.key, j.amount)

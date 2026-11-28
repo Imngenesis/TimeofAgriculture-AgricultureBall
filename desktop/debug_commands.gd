@@ -2,20 +2,21 @@ extends RefCounted
 
 const MAX_GRANT = 1000000
 const MAX_POPULATION = 1000
-const COMMANDS = {"帮助": "help", "口粮": "food", "人口": "pop", "农户": "farmers", 
+const COMMANDS = {"帮助": "help", "口粮": "food", "人口": "pop", "农户": "farmers",
 	"札记": "notes", "科技": "tech", "建成": "build", "事件": "event", "发现": "discover"}
 const WEATHER_EVENTS = {"drought": "暑热", "storm": "暴雨", "wind": "风", "frost": "冷霜"}
-const CRISIS_NAMES = {"夏汛": "flood", "洪水": "flood", "梅雨": "rain", "尾水": "runoff", 
+const CRISIS_NAMES = {"夏汛": "flood", "洪水": "flood", "梅雨": "rain", "尾水": "runoff",
 	"病害": "blight", "鸟害": "birds", "草害": "weeds"}
-const HELP = "food 100     补给 100 份口粮\r\npop 5        增加 5 名居民\r\nfarmers 3    增加 3 名农户，优先编入现有居民\r\nnotes 10     增加 10 点已领札记\r\ntech seed    按课题名或 ID 完成科技。省略名称时完成在研课题\r\nbuild        完成选中的在建工程。可用 build E5 或 build all\r\nevent drought  触发旱灾。输入 event 查看事件名称\r\ndiscover 小麦  取得作物原种并解锁农学分支\r\n指令也接受对应的中文名称。例如 口粮 100、科技 seed。"
-
-
-
-
-
-
-
-
+const HELP = """food 100     补给 100 份口粮
+pop 5        增加 5 名居民
+farmers 3    增加 3 名农户，优先编入现有居民
+notes 10     增加 10 点已领札记
+tech seed    按课题名或 ID 完成科技。省略名称时完成在研课题
+build        完成选中的在建工程。可用 build E5 或 build all
+event drought  触发旱灾。输入 event 查看事件名称
+event 农学家 神农  触发符合当前作物与时代的农学家到访
+discover 小麦  取得作物原种并解锁农学分支
+指令也接受对应的中文名称。例如 口粮 100、科技 seed。"""
 
 static func reply(ok: bool, message: String) -> Dictionary:
 	return {"ok": ok, "message": message}
@@ -110,11 +111,12 @@ static func projects(m, argument: String, cell: int, edge: String) -> Dictionary
 static func incident(m, argument: String, cell: int) -> Dictionary:
 	var s = m.s
 	if argument == "":
-		return reply(true, "灾害 · drought 旱灾 / storm 暴雨冲刷 / wind 风灾 / frost 霜冻\n农情 · flood 夏汛 / rain 梅雨 / runoff 尾水 / blight 病害 / birds 鸟害 / weeds 草害\n农事议决 · E01 芦滩火耕 / E02 无芒早稻 / E03 河湾浮藻\n用 event 晴 等当前天气名模拟气候变化，或用 event shortage 演练缺粮弹窗。")
+		return reply(true, "灾害 · drought 旱灾 / storm 暴雨冲刷 / wind 风灾 / frost 霜冻\n农情 · flood 夏汛 / rain 梅雨 / runoff 尾水 / blight 病害 / birds 鸟害 / weeds 草害\n用 event 晴 等当前天气名模拟气候变化，event shortage 演练缺粮，event 农学家 加姓名触发到访。")
 	var key = argument.to_lower()
-	if key.to_upper() in m.FieldEvents.IDS:
-		var why = m.FieldEvents.offer(m,key.to_upper())
-		return reply(why == "", "已发起农事议决演练。" if why == "" else why)
+	var event_type = key.get_slice(" ", 0)
+	if event_type in ["agronomist", "农学家"]:
+		var why = m.Experts.summon(m, argument.substr(event_type.length()).strip_edges())
+		return reply(why == "", "农学家已到访。" if why == "" else why)
 	if key in ["shortage", "缺粮", "口粮不足"]:
 		m.queue_incident("当季口粮供应不足", "本次为调试演练。请确认这一条缺粮事件。", "food")
 		return reply(true, "已触发缺粮事件演练。")

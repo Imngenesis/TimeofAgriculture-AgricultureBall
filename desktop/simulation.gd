@@ -5,12 +5,12 @@ const F = preload("res://frontier.gd")
 const Roads = preload("res://streets.gd")
 const Study = preload("res://agronomy.gd")
 const Weather = preload("res://weather.gd")
-const FieldEvents = preload("res://field_events.gd")
 const Guide = preload("res://chronicle.gd")
 const UNIVERSITY_NOTES = 8
 const Lesson = preload("res://field_lesson.gd")
 const Town = preload("res://settlement.gd")
 const E = preload("res://economy.gd")
+const Experts = preload("res://agronomists.gd")
 const SEASONS = ["春", "夏", "秋", "冬"]
 const ERAS = ["原始采集", "早期农耕", "传统农耕", "工业与现代农业"]
 const CHAPTERS = ["扎根与留种", "与洪水争田", "留住坡上的土", "合建中国农业大学"]
@@ -43,6 +43,8 @@ const SERVICE = {"pasture": "每级容纳三群。需通路与牧工，本地饲
 const LAND = ["河岸低地", "台地", "高地"]
 const HOME = 28
 const WILD = [19, 42, 60]
+const EXPEDITION_SITES = [{}, {220: "wild", 212: "wood", 231: "stone"}, {282: "wild", 280: "wood", 303: "stone"}, {364: "wild", 352: "wood", 361: "stone"}]
+const SAVE_VERSION = 10
 const CRISIS = {
 	"flood": ["夏汛来袭", "夏汛已至，上游水尺一夜涨了三格。本季末，河水将从未封住的进水口漫上低田。", 
 		"抢修田堤", "本季堤坝施工速度翻倍。选一块低田，沿来水方向落堤。", 
@@ -82,10 +84,10 @@ func reset(difficulty: int = 1, region: int = 0):
 	var camp = F.HOMES.pick_random() if difficulty == 2 else F.LOCAL_HOME[region]
 	var profile = E.DIFFICULTIES[difficulty]
 	var cells = []
-	for id in V.COLS * V.ROWS:
+	for id in V.TOTAL_CELLS:
 		cells.append(new_cell(id))
 	cells[camp].kind = "camp"
-	s = {"version": 8, "birth_progress": 0, "research_record": Study.Curriculum.new_record(), "streets": {}, "lesson_step": 0, "lesson_hidden": false, "turn": 0, "clock": 0, "time": 0, "era": 0, "age": 0, "food": profile.food, "seed": 0, 
+	s = {"version": SAVE_VERSION, "birth_progress": 0, "research_record": Study.Curriculum.new_record(), "streets": {}, "lesson_step": 0, "lesson_hidden": false, "turn": 0, "clock": 0, "time": 0, "era": 0, "age": 0, "food": profile.food, "seed": 0, 
 		"difficulty": difficulty, "wood": profile.wood, "stone": profile.stone, "budget": 1, "efficiency": 100, "districts": [0], "history": [], 
 		"pop": 10, "science": 0, "tech": [], "study": "", "study_time": 0, "cells": cells, "edges": {}, 
 		"workers": [], "water": [0, 0, 0], "full": 0, "empty": 0, "pending": "", "policy": {}, 
@@ -96,18 +98,19 @@ func reset(difficulty: int = 1, region: int = 0):
 	F.setup(s, region, camp)
 	F.Crops.profiles(s)
 	Weather.setup(s)
-	FieldEvents.setup(s)
 	Guide.setup(s)
+	Experts.setup(s)
 	_extend_state()
 	Roads.rebuild(s)
 	for i in 10:
 		add_worker(true)
 	events.clear()
 	note("十人在%s扎营，带来了 %d 份口粮。" % [F.REGIONS[region], profile.food])
+	Experts.begin_turn(self, SEASON_TIME)
 
 func book(opening: int, wood: int = 0, stone: int = 0) -> Dictionary:
 	return {"opening": opening, "gather": 0, "crop": 0, "refund": 0, "build": 0, "maintenance": 0, "advance": 0, "eat": 0, "loss": 0, "sow": 0, "spoil": 0, "science": 0, "ending": opening, 
-		"research": 0, "field_cost": 0, "fodder": 0, "recruit": 0, "seed_gifts": 0, "debug_supply": 0, "operations": 0, "due": 0, "imports": 0, "exports": 0, "land": 0, "husbandry": 0, "livestock": 0, "explore": 0, "freight_in": 0, "freight_out": 0, "eggs": 0, "milk": 0, "dairy_loss": 0, "wood_open": wood, "stone_open": stone, "wood_in": 0, "stone_in": 0, "wood_out": 0, "stone_out": 0}
+		"research": 0, "fodder": 0, "recruit": 0, "seed_gifts": 0, "debug_supply": 0, "operations": 0, "due": 0, "imports": 0, "exports": 0, "land": 0, "husbandry": 0, "livestock": 0, "explore": 0, "freight_in": 0, "freight_out": 0, "eggs": 0, "milk": 0, "dairy_loss": 0, "wood_open": wood, "stone_open": stone, "wood_in": 0, "stone_in": 0, "wood_out": 0, "stone_out": 0}
 
 func _extend_state():
 	s.merge({"happiness": 62, "organization": 65, "shortage": 0, "last_need": 0, "last_served": 0, "pop_change": 0, 
@@ -115,6 +118,12 @@ func _extend_state():
 	for c in s.cells:
 		c.merge({"level": 1, "condition": 100, "notes": 0, "lesson": 0, "fertilized": false, "pollution": 0, "sown_pollution": 0, "birds": 0, "weeds": 0, "disease": 0})
 	for e in s.edges.values(): e.merge({"condition": 100, "repairing": false})
+
+func reveal_territory(zone: int):
+	for id in EXPEDITION_SITES[zone]:
+		var site = s.cells[id]
+		if site.kind == "" and site.project == "" and V.tier(id) >= 0:
+			site.kind = EXPEDITION_SITES[zone][id]
 
 func restore(state: Dictionary):
 	s = state
@@ -132,7 +141,7 @@ func restore(state: Dictionary):
 	if s.version == 2:
 		var profile = E.DIFFICULTIES[1]
 		s.merge({"difficulty": 1, "wood": profile.wood, "stone": profile.stone, "budget": 1, "efficiency": 100, "districts": [0], "history": []})
-		for id in range(s.cells.size(), V.COLS * V.ROWS): s.cells.append(new_cell(id))
+		for id in range(s.cells.size(), V.VALLEY_CELLS): s.cells.append(new_cell(id))
 		for id in E.DEPOSITS:
 			if s.cells[id].kind == "" and s.cells[id].project == "": s.cells[id].kind = E.DEPOSITS[id]
 		_extend_state()
@@ -180,9 +189,16 @@ func restore(state: Dictionary):
 		F.migrate_residents(s)
 		s.ledger.seed_gifts = 0
 		s.version = 8
-	if not s.has("field_events"): FieldEvents.setup(s)
-	s.ledger.merge({"field_cost":0})
-	if not s.last_ledger.is_empty(): s.last_ledger.merge({"field_cost":0})
+	if s.version == 8:
+		Experts.setup(s, true)
+		s.version = 9
+	if s.version == 9:
+		for id in range(s.cells.size(), V.TOTAL_CELLS): s.cells.append(new_cell(id))
+		_extend_state()
+		for zone in s.frontier.survey:
+			E.open_district(s, zone)
+			reveal_territory(zone)
+		s.version = SAVE_VERSION
 	s.weather.erase("next")
 	Roads.rebuild(s)
 	events.clear()
@@ -259,6 +275,10 @@ func collect(id: int) -> String:
 	note("在农专领取 %d 点科技。" % amount)
 	return ""
 
+func spend_notes(amount: int):
+	s.science -= amount
+	s.agronomists.gifted_notes = mini(s.science, s.agronomists.gifted_notes)
+
 func location_name(id: int) -> String:
 	var c = s.cells[id]
 	if V.tier(id) < 0: return ["上游河道", "中游河道", "下游河道"][V.reach(id)]
@@ -287,7 +307,7 @@ func research_requirements(id: String) -> Array:
 	for group in Study.prerequisites(techs, id):
 		if Study.group_met(group, s.tech): continue
 		var keys = group.keys if group.mode == "any" else group.keys.filter( func(key): return key not in s.tech)
-		var shown = keys.filter( func(key):
+		var shown = keys.filter(func(key):
 			var subject = Study.subject(key)
 			return subject == "" or Study.discovered(s, subject)
 		)
@@ -330,7 +350,7 @@ func research(id: String) -> String:
 	if why != "": return why
 	var spec = techs[id]
 	var cost = Study.bill(s, id, spec)
-	s.science -= Study.notes(s, id, spec)
+	spend_notes(Study.notes(s, id, spec))
 	for i in 4: E.book_stock(s, 0, ["food", "seed", "wood", "stone"][i], - cost[i], "research")
 	s.study = id
 	s.research_record.terms = 0
@@ -396,10 +416,12 @@ func reserve(release: bool = false, zone: int = 0) -> String:
 	return ""
 
 func field_seed(id: int) -> String:
-	if id < 0 or id >= s.cells.size() or s.cells[id].kind != "farm": return "请选择农田"
+	if not V.is_open(s, id) or s.cells[id].kind != "farm": return "请选择农田"
 	var zone = V.sector(id)
 	var bin = E.warehouse(s, zone)
 	var next = F.Crops.for_sowing(s, id)
+	var why = F.Crops.planting_reason(s, id, next[0])
+	if why != "": return why
 	var shortfall = maxi(0, F.Crops.seed_cost(s, next[0], next[1]) - bin.seed)
 	if shortfall == 0: return "当地种粮已够本田下一茬使用"
 	if bin.food < shortfall or F.free_space(s, zone, "seed") < shortfall: return "当地口粮或种仓余位不足"
@@ -415,11 +437,11 @@ func edge_for(id: int, d: int) -> String:
 func flood_map(extra: String = "") -> Array:
 	var wet = []
 	for i in s.cells.size():
-		if V.tier(i) < 0: wet.append(i)
+		if V.is_visible(s, i) and V.tier(i) < 0: wet.append(i)
 	for pass_id in 6:
 		var count = wet.size()
 		for i in s.cells.size():
-			if V.tier(i) != 0 or wet.has(i): continue
+			if not V.is_visible(s, i) or V.tier(i) != 0 or wet.has(i): continue
 			var d = V.intake(i)
 			var inlet = V.nb(i, d)
 			if not wet.has(inlet): continue
@@ -442,7 +464,8 @@ func protected_by(id: int, d: int) -> Array:
 func build_reason(kind: String, id: int, d: int = 0) -> String:
 	if not BUILD.has(kind) or id < 0 or id >= s.cells.size(): return "请选择地图内地块"
 	var def = BUILD[kind]
-	if not s.districts.has(V.sector(id)): return "请先在地块面板开通此区域"
+	if not V.is_visible(s, id): return "请先派出探险队勘探此地"
+	if not V.is_open(s, id): return "请先在地块面板开通此区域"
 	if def[1] != "" and not s.tech.has(def[1]): return "先研习「" + tech_name(def[1]) + "」"
 	if V.tier(id) < 0: return "河道内不能施工"
 	var c = s.cells[id]
@@ -491,7 +514,7 @@ func construct(kind: String, id: int, d: int = 0) -> String:
 	if why != "": return why
 	var zone = V.sector(id)
 	var inputs = E.MATERIALS[kind]
-	if kind == "university": s.science -= UNIVERSITY_NOTES
+	if kind == "university": spend_notes(UNIVERSITY_NOTES)
 	E.book_stock(s, zone, "food", - BUILD[kind][2], "maintenance" if kind == "repair" else "build")
 	E.book_stock(s, zone, "wood", - inputs[0])
 	E.book_stock(s, zone, "stone", - inputs[1])
@@ -617,7 +640,7 @@ func capacity(job: String) -> int:
 	var id = int(job.substr(1))
 	if id < 0 or id >= s.cells.size(): return 0
 	var c = s.cells[id]
-	if not s.districts.has(V.sector(id)) or c.flood: return 0
+	if not V.is_open(s, id) or c.flood: return 0
 	if c.project != "" or c.kind in ["wild", "farm"]: return 4
 	if E.DEPOTS.has(c.kind): return 3
 	if id == s.frontier.home and s.policy.get("flood", "") == "move" and s.flood_at < 0: return 2
@@ -761,7 +784,7 @@ func field_action(id: int, kind: String) -> String:
 	match kind:
 		"fertilized":
 			c.fertilized = true
-			if not FieldEvents.this_turn(s,"E03",1): s.water[V.reach(id)] = mini(100,s.water[V.reach(id)] + 8)
+			s.water[V.reach(id)] = mini(100, s.water[V.reach(id)] + 8)
 			queue_warning("runoff", id, "化肥增产首次用于这块农田")
 			next_warning()
 		"rotation": c.rotation = true;c.soil = mini(95, c.soil + 5)
@@ -859,8 +882,10 @@ func _finish_site(id: int):
 	s.rev += 1
 	note(V.address(id) + "的" + BUILD[kind][0] + "已完工。")
 
-func forage_limit() -> int:
-	return maxi(3, [10, 11, 8, 4][int(s.turn) % 4] + F.Crops.FORAGE[s.frontier.region][int(s.turn) % 4] - s.era - (1 if s.weather.now == "风" else 0))
+func forage_limit(id: int = -1) -> int:
+	var season = int(s.turn) % 4
+	var limit = maxi(3, [10, 11, 8, 4][season] + F.Crops.FORAGE[F.Crops.site_biome(s, id)][season] - s.era - (1 if s.weather.now == "风" else 0))
+	return limit + int(Experts.bonuses(s).get("forage_cap", 0))
 
 func work():
 	for i in s.workers.size():
@@ -899,29 +924,26 @@ func work():
 			c.wildwork += hands
 			while c.wildwork >= cost and bin[c.kind] < ceiling:
 				c.wildwork -= cost
-				if c.kind == "wood" and c.get("scorch_turn",-1) == s.turn and c.get("wood_withheld",-1) != s.turn:
-					c.wood_withheld = s.turn
-					continue
 				E.book_stock(s, V.sector(i), c.kind, 1)
 		elif c.kind == "wild":
-			if c.picked >= forage_limit(): continue
+			var limit = forage_limit(i)
+			if c.picked >= limit: continue
 			c.wildwork += hands
-			var need = [8, 7, 9, 15][season] + mini(s.era, 2)
-			while c.wildwork >= need and c.picked < forage_limit():
+			var need = maxi(1, [8, 7, 9, 15][season] + mini(s.era, 2) - int(Experts.bonuses(s).get("gather_speed", 0)))
+			while c.wildwork >= need and c.picked < limit:
 				c.wildwork -= need
 				c.picked += 1
 				if c.picked % 4 == 0:
-					var crop = F.START[s.frontier.region] if i != WILD[2] else "豆"
+					var crop = F.START[F.Crops.site_biome(s, i)] if i != WILD[2] else "豆"
 					F.Crops.add_sample(s.frontier, crop, 1 if i == WILD[1] else 0, 1)
 					s.rev += 1
-				s.food += 1
-				s.ledger.gather += 1
+				E.book_stock(s, V.territory(i), "food", 1, "gather")
 		elif c.kind == "farm" and Town.working(c):
 			observing_field = true
 			var zone = V.sector(i)
 			var plan = F.Crops.for_sowing(s, i)
 			var seed_fee = F.Crops.seed_cost(s, plan[0], plan[1])
-			if not c.crop and season in [0, 1] and E.warehouse(s, zone).seed >= seed_fee:
+			if not c.crop and season in [0, 1] and E.warehouse(s, zone).seed >= seed_fee and F.Crops.planting_reason(s, i, plan[0]) == "":
 				c.crop = true
 				c.care = 0
 				s.frontier.plots[i] = plan[0]
@@ -931,21 +953,20 @@ func work():
 				c.sown_variety = plan[1]
 				c.sown_line = F.Crops.known(s, plan[0], plan[1]).duplicate()
 				c.sown_pollution = c.pollution
-				c.erase("dispatches"); c.erase("heat_relief")
-				FieldEvents.mark_crop(s,i)
 				E.book_stock(s, zone, "seed", - seed_fee, "sow")
 				if s.flood_at >= 0 and s.turn > s.flood_at: s.resown = true
 				s.rev += 1
 			if c.crop:
+				var plant = F.Crops.field_species(s, i)
+				Experts.record_work(s, plant, hands)
+				var bonuses = Experts.bonuses(s, plant)
 				var care = hands + int("plough" in s.tech) + int(Study.Curriculum.focused(s, "耕作"))
 				if hands == 1 and "large_field_management" in s.tech: care += 1
+				care += int(bonuses.get("care", 0))
+				if c.fertilized: care += int(bonuses.get("fertilizer_care", 0))
 				c.care = mini(100, c.care + care)
 		elif i == s.frontier.home and s.policy.get("flood", "") == "move" and s.flood_at < 0:
 			s.evacuated += hands
-	if FieldEvents.this_turn(s,"E01",1):
-		for id in farms():
-			var plot = s.cells[id]
-			if plot.crop and Town.working(plot): plot.care = mini(100,plot.care + 1)
 	if observing_school and observing_field and Study.Curriculum.terms(s.study) > s.research_record.terms:
 		s.research_record.observations = mini(Study.Curriculum.OBSERVATIONS, s.research_record.observations + 1)
 	for k in s.edges:
@@ -988,7 +1009,7 @@ func finish_project(job: String) -> bool:
 	return true
 
 func tick():
-	if s.outcome != "" or s.pending != "" or s.field_events.pending != "": return
+	if s.outcome != "" or s.pending != "": return
 	s.time += 1
 	F.tick(self)
 	s.clock += 1
@@ -1003,7 +1024,6 @@ func tick():
 	Lesson.update(self)
 	if s.clock >= SEASON_TIME: finish_season()
 	if s.outcome == "": detect_crop_risk()
-	FieldEvents.consider(self)
 	Guide.discover(s)
 
 func hit_flood():
@@ -1016,7 +1036,6 @@ func hit_flood():
 		if c.crop: drowned += 1
 		if c.kind in FACILITIES: c.condition = maxi(0, c.condition - 18)
 		c.flood = true
-		c.erase("dispatches"); c.erase("heat_relief")
 		c.crop = false
 		c.care = 0
 	var high_store = false
@@ -1045,33 +1064,53 @@ func expected_yield(id: int) -> int:
 	var c = s.cells[id]
 	if c.kind != "farm" or c.flood or not c.connected: return 0
 	var crop = F.Crops.field_species(s, id)
+	var bonuses = Experts.bonuses(s, crop)
 	var zone = V.sector(id)
 	var has_store = Town.storage(s, zone) > (Town.CAMP_STORAGE if zone == 0 else 24)
 	var care = floori(mini(c.care, 36) / 9.0) + floori(clampi(c.care - 36, 0, 54) / 18.0)
 	var gross = F.Crops.BASE[crop] + F.Crops.field_bonus(s, id) + E.ERA_YIELD[s.era] + care + floori(c.soil / 12.0) + 3 * (c.level - 1)
+	var cultivar = F.Crops.variety_name(s, id)
+	if c.crop: cultivar = c.get("sown_variety", cultivar)
+	if cultivar == "原种": gross += int(bonuses.get("native_yield", 0))
+	else:
+		gross += int(bonuses.get("bred_yield", 0))
+		if c.care >= 36: gross += int(bonuses.get("cared_bred_yield", 0))
+		if cultivar == "耐逆系": gross += int(bonuses.get("hardy_yield", 0))
+	if c.care >= 36:
+		gross += int(bonuses.get("care_yield", 0))
+		if "field_trials" in s.tech: gross += int(bonuses.get("trial_yield", 0))
+	if c.soil < 58: gross += int(bonuses.get("poor_yield", 0))
+	if c.rotation: gross += int(bonuses.get("rotation_yield", 0))
+	if has_store: gross += int(bonuses.get("store_yield", 0))
+	if "drill" in s.tech: gross += int(bonuses.get("drill_yield", 0))
 	if "winnow" in s.tech and has_store and crop in ["稻", "粟", "麦", "玉米"]: gross += 2
 	if crop == "薯": gross += 2 if has_store and F.Crops.method(s, crop, 3) else -2
-	if crop == "稻" and F.Crops.method(s, crop, 3) and Town.covered(s, id, "canal"): gross += 1 if FieldEvents.algae(s) else 3
+	if crop == "稻" and F.Crops.method(s, crop, 3) and Town.covered(s, id, "canal"): gross += 3
 	if crop == "麦" and F.Crops.method(s, crop, 3) and has_store: gross += 4
 	if V.sector(id) == 3 and V.tier(id) == 0: gross += 5
 	gross += Weather.yield_delta(s, id, crop)
-	if Town.covered(s, id, "engineering"): gross += 2
-	if Town.covered(s, id, "station"): gross += 5 + (3 if "combine" in s.tech else 0)
+	var engineering = Town.covered(s, id, "engineering")
+	var station = Town.covered(s, id, "station")
+	if engineering: gross += 2
+	if station: gross += 5 + (3 if "combine" in s.tech else 0)
+	if engineering or station: gross += int(bonuses.get("machine_yield", 0))
 	if Town.covered(s, id, "canal"):
-		gross += 3
+		gross += 3 + int(bonuses.get("canal_yield", 0))
 		if c.rotation and "soil_rotation" in s.tech: gross += 3
 		if crop == "稻" and V.tier(id) == 0 and "polder_drain" in s.tech: gross += 2
-	if Town.covered(s, id, "nursery"): gross += 4
+	if Town.covered(s, id, "nursery"): gross += 4 + int(bonuses.get("nursery_yield", 0))
 	if c.precise:
-		gross += 3 + (2 if c.fertilized and "variable_rate" in s.tech else 0)
-	if c.fertilized: gross += 6 + (4 if s.policy.get("runoff", "") == "intensive" else 0)
+		gross += 3 + int(bonuses.get("precise_yield", 0))
+		if c.fertilized:
+			gross += int(bonuses.get("precise_fertilizer_yield", 0)) + (2 if "variable_rate" in s.tech else 0)
+	if c.fertilized: gross += 6 + (4 if s.policy.get("runoff", "") == "intensive" else 0) + int(bonuses.get("fertilizer_yield", 0))
 	var land_factor = 1.0 - 0.004 * float(c.sown_pollution if c.crop else c.pollution)
 	var pest_factor = 1.0 - minf(0.48, (c.birds + c.weeds + c.disease) / 330.0)
 	if has_blight(id):
 		pest_factor *= 0.9 if c.patrol >= s.turn else (0.7 if s.policy.get("blight", "") == "inspect" else 0.53)
 	var economy_factor = s.efficiency * E.DIFFICULTIES[s.difficulty].yield_pct / 10000.0
-	var normal = maxi(1,roundi(gross * land_factor * pest_factor * economy_factor * (1.0 if c.condition >= Town.WORKING_CONDITION else 0.6)))
-	return normal + FieldEvents.crop_bonus(s,id) + (2 if c.get("heat_relief",false) else 0)
+	var expert_factor = 1.0 + float(bonuses.get("yield_percent", 0)) / 100.0
+	return maxi(1, roundi(gross * land_factor * pest_factor * economy_factor * expert_factor * (1.0 if c.condition >= Town.WORKING_CONDITION else 0.6)))
 
 func has_blight(id: int) -> bool:
 	return s.sick and ( not s.cause.has("blight") or s.cause.blight.tile == id or Town.covered(s, id, "nursery"))
@@ -1079,7 +1118,8 @@ func has_blight(id: int) -> bool:
 func seed_saved(id: int, amount: int, room: int) -> int:
 	var next = F.Crops.for_sowing(s, id)
 	var reserved = F.Crops.seed_cost(s, next[0], next[1]) + int("seed_selection" in s.tech)
-	return mini(maxi(0,amount - FieldEvents.crop_bonus(s,id)),mini(reserved,maxi(0,room)))
+	reserved += int(Experts.bonuses(s, F.Crops.field_species(s, id)).get("seed_reserve", 0))
+	return mini(amount, mini(reserved, maxi(0, room)))
 
 func forecast_harvest(zone: int) -> Dictionary:
 	var result = {"food": 0, "seed": 0}
@@ -1100,7 +1140,7 @@ func harvest():
 		var c = s.cells[i]
 		if not c.crop: continue
 		if not c.connected:
-			c.crop = false; c.care = 0; c.last = 0; c.erase("dispatches"); c.erase("heat_relief"); s.rev += 1
+			c.crop = false;c.care = 0;c.last = 0;s.rev += 1
 			note(V.address(i) + "与农专断路，本茬未能入仓。")
 			continue
 		var amount = expected_yield(i)
@@ -1111,14 +1151,12 @@ func harvest():
 		c.last = amount
 		c.harvests += 1
 		F.Crops.harvested(self, i)
-		if "E01" in c.get("dispatches",[]): c.soil = maxi(10,c.soil - 4)
 		c.care = 0
 		var zone = V.sector(i)
 		var crop = F.Crops.field_species(s, i)
 		if zone == 0 and Town.working(c): local_harvests += 1
 		var saved = seed_saved(i, amount, F.free_space(s, zone, "seed"))
-		c.erase("dispatches"); c.erase("heat_relief")
-		var byproduct = F.Crops.fodder(s, crop)
+		var byproduct = F.Crops.fodder(s, crop, c.rotation)
 		var forage_bin = s.frontier if zone == 0 else E.warehouse(s, zone)
 		var room = F.free_space(s, zone, "feed")
 		forage_bin.feed += mini(byproduct, room)
@@ -1148,10 +1186,11 @@ func water_step():
 	for i in farms():
 		var c = s.cells[i]
 		var runoff = 0
-		if c.fertilized and not FieldEvents.this_turn(s,"E03",1):
+		if c.fertilized:
 			runoff = (3 if c.precise else 7) + (3 if s.policy.get("runoff", "") == "intensive" else 0)
 			if c.precise and "variable_rate" in s.tech: runoff -= 2
 			if "slow_release" in s.tech: runoff -= 2
+			runoff -= int(Experts.bonuses(s, F.Crops.field_species(s, i)).get("runoff_reduction", 0))
 			runoff = maxi(0, runoff)
 		var removal = 0
 		var wetland = 2 if c.ditch and Town.working(c) and "buffer_wetland" in s.tech else 0
@@ -1166,6 +1205,7 @@ func water_step():
 func seasonal_pressure():
 	var plots = farms()
 	var diversity = {}
+	var pest_reduction = int(Experts.bonuses(s).get("pest_reduction", 0))
 	if "crop_diversity" in s.tech:
 		for i in plots:
 			var c = s.cells[i]
@@ -1182,12 +1222,14 @@ func seasonal_pressure():
 		if "basic_protection" in s.tech: birds -= 2
 		if c.crop and "intensive_planting" in s.tech and c.care >= 36: disease += 2
 		if c.crop and diversity.get(V.sector(i), {}).size() >= 2: disease -= 4
+		if c.crop:
+			birds -= pest_reduction
+			disease -= pest_reduction
 		if "pest_control" in s.tech and (c.rotation or c.patrol >= s.turn):
 			weeds -= 4
 			disease -= 4
 		c.birds = clampi(c.birds + birds - (3 if s.policy.get("birds", "") == "watch" or c.patrol >= s.turn else 0), 0, 100)
 		c.weeds = clampi(c.weeds + weeds - (5 if s.policy.get("weeds", "") == "clear" or c.rotation else 0), 0, 100)
-		if c.crop and FieldEvents.this_turn(s,"E01",0): c.weeds = 0
 		c.disease = clampi(c.disease + disease - (5 if c.rotation or c.patrol >= s.turn else 0), 0, 100)
 
 func _population(served: int):
@@ -1239,6 +1281,7 @@ func finish_season():
 	for i in farms():
 		var c = s.cells[i]
 		var change = 3 if c.rotation else (-2 if c.crop else 0)
+		if c.rotation: change += int(Experts.bonuses(s, F.Crops.field_species(s, i)).get("rotation_soil", 0))
 		if "canal_gates" in s.tech and Town.working(c) and Town.covered(s, i, "canal"):
 			change += 3 if s.weather.now == "暑热" or s.weather.threat == "旱灾" else 1
 		c.soil = clampi(c.soil + change, 10, 96)
@@ -1275,16 +1318,17 @@ func finish_season():
 	s.clock = 0
 	s.turn += 1
 	s.age += 1
-	for i in WILD:
-		s.cells[i].picked = 0
-		s.cells[i].wildwork = 0
+	for site in s.cells:
+		if site.kind == "wild":
+			site.picked = 0
+			site.wildwork = 0
 	if s.pop == 0 or s.empty >= 2 or s.organization == 0:
 		s.outcome = "lost"
 		s.end_reason = "聚落人口降至零。" if s.pop == 0 else ("连续两季完全断粮。" if s.empty >= 2 else "组织度降至零，聚落解体。")
 		note(s.end_reason)
 		return
 	Weather.next_season(self)
-	FieldEvents.next_weather(s)
+	Experts.begin_turn(self, SEASON_TIME)
 	if s.turn % 4 == 1:
 		var plots = farms()
 		var target = s.frontier.home if plots.is_empty() else plots[0]

@@ -202,7 +202,7 @@ func game_view():
 	var tool_row = U.box(false, 5);U.inset(tool_panel, 6).add_child(tool_row)
 	for item in [["build", "build", "建设"], ["study", "study", "农学"], ["crew", "crew", "调度"], ["economy", "balance", "收支"], ["frontier", "seed", "农庄"], ["risk", "risk", "灾情"], ["log", "log", "农事簿"]]:
 		var b = btn("       " + item[2], "panel", item[0])
-		b.tooltip_text = {"build": "建设与逐段铺路（B）", "study": "农学科技树（T）", "crew": "人力调配、编入农户与停工原因", "economy": "仓储、材料与各季收支", "frontier": "种圃、探险、牧场和运输", "risk": "灾情与地图覆盖", "log": "近期农事记录"}[item[0]]
+		b.tooltip_text = {"build": "建设与逐段铺路（B）", "study": "农学科技树（T）", "crew": "人力调配、编入农户与停工原因", "economy": "仓储、材料与各季收支", "frontier": "种圃、探险、牧场、运输和农学家", "risk": "灾情与地图覆盖", "log": "近期农事记录"}[item[0]]
 		b.custom_minimum_size = Vector2(100, 36);b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var glyph = U.icon(item[1], 22);b.add_child(glyph)
 		U.rect(glyph, 0, 0.5, 0, 0.5, Rect2i(10, -11, 32, 11))
@@ -221,7 +221,12 @@ func game_view():
 	guide.add_child(U.icon("compass", 24));guide.add_child(U.label("中键平移  ·  滚轮缩放", 13, U.TEXT))
 	var map = preload("res://valley_chart.gd").new()
 	map.game = game;stage.add_child(map);U.rect(map, 1, 1, 1, 1, Rect2i(-171, -119, -18, -13));refs.map = map
-	refs.legend = U.panel(stage, 1, 1, 1, 1, Rect2i(-200, -148, -18, -123))
+	var map_nav = U.box(false, 5);stage.add_child(map_nav);U.rect(map_nav, 1, 1, 1, 1, Rect2i(-171, -156, -18, -123))
+	for button in [btn("主营地", "territory_visit", 0), btn("探险图", "survey_map")]:
+		button.add_theme_font_size_override("font_size", 14)
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		map_nav.add_child(button)
+	refs.legend = U.panel(stage, 1, 1, 1, 1, Rect2i(-200, -187, -18, -160))
 	var badge = U.label("", 12, U.GOLD);refs.legend.add_child(badge);badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;refs.badge = badge
 	update_status()
 	rebuild_details(true)
@@ -255,7 +260,7 @@ func update_status():
 	road_alerts.clear()
 	for id in s.cells.size():
 		var c = s.cells[id]
-		if c.connected or V.sector(id) not in s.districts: continue
+		if c.connected or not V.is_open(s, id): continue
 		if c.kind in ["farm", "house", "store", "nursery", "station", "canal", "pasture", "engineering"] or (c.kind in ["wood", "stone"] and sim.assigned("t" + str(id)) > 0): road_alerts.append(id)
 	refs.vacancies.visible = not staff_alerts.is_empty() or not road_alerts.is_empty()
 	refs.vacancies.text = "断路 %d　·　缺工 %d　→ 调度" % [road_alerts.size(), staff_alerts.size()]
@@ -416,7 +421,7 @@ func inspection(id: int) -> String:
 	var s = sim.s
 	var c = s.cells[id]
 	var job = game.edge_job if game.edge_job != "" else "t" + str(id)
-	if not s.districts.has(V.sector(id)):
+	if not V.is_open(s, id):
 		var zone = V.sector(id)
 		return "%s · %s　基础地租每季 %d 粮，随难度结算。" % [V.SECTORS[zone], E.LAND_FEATURE[zone], E.LAND_FEE[zone]]
 	if job.begins_with("e") and s.edges.has(job.substr(1)):
@@ -426,7 +431,10 @@ func inspection(id: int) -> String:
 		return "筑堤进度  %d / %d\n到岗 %d 人，已派 %d 人" % [e.done, S.BUILD.levee[3], sim.assigned(job, true), sim.assigned(job)]
 	if c.project == "university" and T.facilities(s, "engineering").is_empty(): return "校舍工程暂停 · 农机学院需通路且有教师到岗"
 	if c.project != "": return "施工进度  %d / %d 人秒\n到岗 %d 人，已派 %d 人" % [c.done, S.BUILD[c.project][3], sim.assigned(job, true), sim.assigned(job)]
-	if c.kind == "wild": return "到岗 %d 人，已派 %d 人\n此地本季还可采 %d 份\n本季全谷采集 %d 份" % [sim.assigned(job, true), sim.assigned(job), sim.forage_limit() - c.picked, s.ledger.gather]
+	if c.kind == "wild":
+		var gather = "到岗 %d 人，已派 %d 人\n此地本季还可采 %d 份" % [sim.assigned(job, true), sim.assigned(job), maxi(0, sim.forage_limit(id) - c.picked)]
+		if V.territory(id) == 0: gather += "\n本季营地采集 %d 份" % s.ledger.gather
+		return gather
 	if E.DEPOTS.has(c.kind): return "到岗 %d 人，已派 %d 人\n每 %d 人秒入库 1 份%s。" % [sim.assigned(job, true), sim.assigned(job), E.extraction_time(c.kind, id), "木料" if c.kind == "wood" else "石料"]
 	var condition = "%d 级　·　完好度 %d / 100\n" % [c.level, c.condition]
 	if c.kind == "academy":
@@ -437,6 +445,7 @@ func inspection(id: int) -> String:
 		var next = S.F.Crops.for_sowing(s, id)
 		var seeds = S.F.Crops.seed_cost(s, next[0], next[1])
 		var status = "正在生长" if c.crop else ("等待春夏播种" if E.warehouse(s, V.sector(id)).seed >= seeds else "等待 %d 份种粮" % seeds)
+		if not c.crop and S.F.Crops.planting_reason(s, id, next[0]) != "": status = "等待发现适种作物"
 		if not c.connected: status = "断路 · 尚未投产"
 		if c.flood: status = "受淹 · 等待退水"
 		var coverage = []
@@ -469,7 +478,7 @@ func make_inspector(id: int):
 	row_header(v, "田堤" if game.edge_job != "" else sim.location_name(id), "deselect")
 	v.add_child(U.rule())
 	var data = U.label(inspection(id), 15, U.TEXT, true);v.add_child(data);refs.inspection = data
-	if not sim.s.districts.has(V.sector(id)):
+	if not V.is_open(s, id):
 		var zone = V.sector(id)
 		var open = btn("开通区域 · %d 粮 / 2 木" % E.LAND_PRICE[zone], "claim", zone, true)
 		open.disabled = sim.s.food < E.LAND_PRICE[zone] or sim.s.wood < 2;v.add_child(open)
@@ -508,16 +517,19 @@ func make_inspector(id: int):
 		var next = S.F.Crops.for_sowing(s, id)
 		var stock = E.warehouse(s, V.sector(id)).seed
 		var cost = S.F.Crops.seed_cost(s, next[0], next[1])
+		var plan_reason = S.F.Crops.planting_reason(s, id, next[0])
 		if c.crop: v.add_child(U.label("在田 · " + S.F.Crops.title(crop), 15, U.GOLD, true))
-		v.add_child(U.label("下茬%s · %s　用种 %d 份　预计饲料 %d" % [S.F.Crops.title(next[0]), S.F.Crops.cultivar_title(next[0], next[1]), cost, S.F.Crops.fodder(s, next[0])], 14, U.GOLD, true))
+		if plan_reason == "":
+			v.add_child(U.label("下茬%s · %s　用种 %d 份　预计饲料 %d" % [S.F.Crops.title(next[0]), S.F.Crops.cultivar_title(next[0], next[1]), cost, S.F.Crops.fodder(s, next[0], c.rotation)], 14, U.GOLD, true))
+		else: v.add_child(U.label(plan_reason, 14, U.WARN, true))
 		v.add_child(U.label("当地共用种粮 %d 份 · 播种时扣除" % stock, 14, U.GREEN if stock >= cost else U.WARN, true))
 		for available in S.F.Crops.NAMES:
-			if available == next[0] or not s.frontier.lines.has(available): continue
+			if available == next[0] or S.F.Crops.planting_reason(s, id, available) != "": continue
 			var preferred = s.frontier.preferred.get(available, "原种")
 			var required = S.F.Crops.seed_cost(s, available, preferred)
 			v.add_child(btn("下茬种%s · %d 份种粮" % [S.F.Crops.title(available), required], "frontier_action", ["sow", [id, available]]))
 		var shortfall = maxi(0, cost - stock)
-		if shortfall > 0: v.add_child(btn("封存本田缺少的 %d 份种粮" % shortfall, "field_seed", id, true))
+		if shortfall > 0 and plan_reason == "": v.add_child(btn("封存本田缺少的 %d 份种粮" % shortfall, "field_seed", id, true))
 		for variant in s.frontier.varieties.get(next[0], {}):
 			if variant != next[1]: v.add_child(btn("改种" + S.F.Crops.cultivar_title(next[0], variant), "frontier_action", ["sow", [id, next[0], variant]]))
 		if S.F.Farm.Yards.manure_source(s, id) >= 0: Atlas.action(self, v, "施 1 厩肥 · 地力 +%d" % (14 if "manure_cycle" in s.tech else 10), "manure", id)
@@ -624,16 +636,11 @@ func make_drawer():
 			var advance = btn("合建中国农业大学" if s.era == 3 else "筹备进入" + S.ERAS[s.era + 1], "review_era", null, why == "")
 			advance.disabled = why != "";advance.tooltip_text = why;frame.add_child(advance)
 		"log":
-			var stories = sim.s.field_events.records.keys(); stories.reverse()
-			for key in stories:
-				var entry = sim.s.field_events.records[key]; var info = S.FieldEvents.COPY.data[key]
-				content.add_child(btn("回顾 · %s　／　%s" % [info.title,info.choices[entry.choice].name],"field_record",key))
 			content.add_child(btn("翻阅农耕文化志", "panel", "archive", true))
 			content.add_child(U.label(sim.s.last_report if sim.s.last_report != "" else "第一季尚未结算。", 15, U.GOLD, true))
 			if not sim.s.last_ledger.is_empty():
 				var previous = sim.s.last_ledger
 				content.add_child(U.label("工程与农事 %d　·　检修与防御 %d　·　晋阶 %d　·　撤工退粮 %d\n播种 %d　·　灾损 %d　·　溢仓 %d　·　农专编成 %d 点" % [previous.build, previous.maintenance, previous.advance, previous.refund, previous.sow, previous.loss, previous.spoil, previous.science], 14, U.DIM, true))
-				if previous.get("field_cost",0) > 0: content.add_child(U.label("农事议决支用粮种　%d 份" % previous.field_cost,14,U.GOLD))
 				if previous.has("ending"): content.add_child(U.label("粮种合计　期初 %d → 期末 %d" % [previous.opening, previous.ending], 14, U.GOLD))
 			for item in sim.s.log: content.add_child(U.label(item, 14, U.TEXT, true))
 
@@ -645,15 +652,16 @@ func dialog(kind: String):
 	clear_detail(modal);modal = null
 	if kind == "": return
 	modal = ColorRect.new()
-	modal.z_index = 50
+	# Research nodes and connections use positive canvas Z indices.
+	modal.z_index = RenderingServer.CANVAS_ITEM_Z_MAX
 	modal.color = Color(0.035, 0.065, 0.047, 0.55)
 	stage.add_child(modal);modal.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	modal.mouse_filter = Control.MOUSE_FILTER_STOP
-	if kind == "field_record" or (kind == "incident" and sim.s.incidents.front().kind == "field_event"):
-		preload("res://field_event_ui.gd").show(self,modal,reading_key if kind == "field_record" else sim.s.field_events.pending,kind == "field_record")
-		return
 	if kind == "study_focus":
 		Research.focus_sheet(self, modal)
+		return
+	if kind == "agronomists":
+		Research.experts_sheet(self, modal)
 		return
 	if kind == "debug_console":
 		show_debug_console()
@@ -682,7 +690,7 @@ func dialog(kind: String):
 			body.add_child(btn("完成实践 · 返回主菜单", "title", null, true))
 		"incident":
 			var item = s.incidents.front()
-			var category = {"food": "口粮结算", "weather": "自然灾害", "climate": "气候变化"}.get(item.kind, "农情")
+			var category = {"food": "口粮结算", "weather": "自然灾害", "climate": "气候变化", "agronomist": "农学家到访", "exploration": "探险归来"}.get(item.kind, "农情")
 			var tone = U.WARN if item.kind in ["food", "weather"] else U.GOLD
 			body.add_child(U.label("事件　·　%s　/　%s　/　时间已暂停" % [category, item.date], 14, tone, true))
 			body.add_child(title_label(item.title, 29))
@@ -730,7 +738,7 @@ func dialog(kind: String):
 			body.add_child(U.label(S.ROMAN[s.era] + "  " + S.ERAS[s.era] + "    /    " + sim.date(), 14, U.GOLD))
 			body.add_child(title_label("中国农业大学落成" if victory else "江岸散炊", 38))
 			body.add_child(U.rule())
-			body.add_child(U.label(("农学院与农机学院合校，大学校舍已在河谷落成。") if victory else s.end_reason + " 最近一次供粮 %d / %d 份。" % [s.last_served, s.last_need], 17, U.TEXT, true))
+			body.add_child(U.label(("农学院与农机学院合校，大学校舍已在河谷落成。耒耜之利，遍及天下。人类不再是采集野食的生物，原野上连片的农田为百姓供给着食粮。现代农技的应用让农业不再完全仰赖天时，夏有秋收，冬有春风，仓盈谷丰。农业推动着人类文明迈出下一步，至此轮回始终，千载不易。\n\n星移物换，寸心枯荣，百谷长青。") if victory else s.end_reason + " 最近一次供粮 %d / %d 份。" % [s.last_served, s.last_need], 17, U.TEXT, true))
 			body.add_child(U.label("口粮 %d 份   ·   种粮 %d 份   ·   下游污染 %d" % [s.food, s.seed, s.water[2]], 15, U.GOLD))
 			if game.practicing: body.add_child(btn("重新开始实践", "practice", null, true))
 			elif not victory: body.add_child(btn("从本时代起点重试", "retry", null, true))
@@ -789,7 +797,7 @@ func show_debug_console():
 	input.custom_minimum_size.y = 36
 	input.placeholder_text = "例如 food 100"
 	input.max_length = 160
-	input.text_submitted.connect( func(line): submit_debug(input, line))
+	input.text_submitted.connect(func(line): submit_debug(input, line))
 	input_row.add_child(input)
 	input_row.add_child(U.button("执行", func(): submit_debug(input, input.text), true))
 	input.grab_focus.call_deferred()
