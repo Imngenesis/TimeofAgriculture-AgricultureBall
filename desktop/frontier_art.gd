@@ -89,9 +89,11 @@ static func cistern(g, f: Dictionary):
 		g.beam(basin + Vector3.UP * 0.21, basin + Vector3.UP * 0.216, 0.29, 0.29, Color("#648e8b"), 16)
 		g.beam(basin + Vector3(-0.29, 0.18, 0), basin + Vector3(-0.29, 0.51, 0), 0.024, 0.024, Color("#785f45"))
 
-static func network(g, s):
+static func network(g, s, zone: int):
 	for z in s.frontier.posts:
-		var p = V.v3(V.center(F.anchor(s, z)) + Vector2(0.5, -0.74), 0.05)
+		if zone != 0 and zone != z: continue
+		var depot = F.anchor(s, z) if zone == 0 else V.LANDMARKS[zone]
+		var p = V.v3(V.center(depot) + Vector2(0.5, -0.74), 0.05)
 		g.box(p + Vector3.UP * 0.23, Vector3(0.69, 0.46, 0.54), Color("#aa9067"))
 		for sign_x in [-1, 1]:
 			var edge = p + Vector3(sign_x * 0.42, 0.43, 0)
@@ -100,6 +102,7 @@ static func network(g, s):
 		g.beam(p + Vector3(0.5, 0, 0), p + Vector3(0.5, 1.05, 0), 0.024, 0.016, Color("#66513e"))
 		g.tri(p + Vector3(0.5, 1.04, 0), p + Vector3(0.84, 0.99, 0), p + Vector3(0.5, 0.79, 0), Color("#bc805c"), Vector3.BACK)
 	for pair in s.streets.values():
+		if V.territory(pair[0]) != zone or V.territory(pair[1]) != zone: continue
 		var path = F.Roads.points(pair)
 		for i in path.size() - 1:
 			var a = Vector2(path[i]); var b = Vector2(path[i + 1])

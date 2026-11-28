@@ -76,8 +76,7 @@ func start_game(restored: Dictionary = {}, practice: bool = false):
 	else:
 		sim.restore(restored)
 		difficulty = sim.s.difficulty
-	if world.terrain_region != sim.s.frontier.region:
-		remove_child(world);world.queue_free();world = World.new();add_child(world);world.setup(sim)
+	load_map(sim.s.active_map)
 	world.road_start = -1;world.road_end = -1;world.build_tool = ""
 	transfer_target = ""
 	paused = false;playing = true;speed = 1;acc = 0;edge_job = "";dialog_key = ""
@@ -138,14 +137,30 @@ func open_crisis():
 		for id in sim.farms():
 			target = id
 			if Valley.tier(id) == 0: break
-	world.focus(target)
+	select(target, true)
 	world.risk = {"flood": "flood", "rain": "soil", "runoff": "water"}.get(sim.s.pending, "crop")
 	world.refresh()
 	audio.effect("alert")
 	modal("crisis")
 
+func load_map(zone: int):
+	var biome = sim.s.frontier.region if zone == 0 else Valley.BIOMES[zone]
+	if world.map_id == zone and world.terrain_region == biome: return
+	remove_child(world)
+	world.queue_free()
+	world = World.new()
+	add_child(world)
+	world.setup(sim, zone)
+	world.set_menu(false)
+	edge_job = ""
+	transfer_target = ""
+
 func select(id: int, focus: bool = false):
 	if id >= 0 and not Valley.is_visible(sim.s, id): return
+	if id >= 0 and Valley.territory(id) != world.map_id:
+		if not focus: return
+		sim.s.active_map = Valley.territory(id)
+		load_map(sim.s.active_map)
 	world.selected = id
 	edge_job = ""
 	hud.panel_key = ""
@@ -153,6 +168,7 @@ func select(id: int, focus: bool = false):
 	world.refresh();hud.rebuild_details(true)
 
 func road_begin(a: int = -1, b: int = -1):
+	if b >= 0 and not world.has_tile(b): select(b, true)
 	hud.panel_key = ""
 	world.selected = -1
 	world.build_tool = "street"
@@ -162,7 +178,7 @@ func road_begin(a: int = -1, b: int = -1):
 	if b >= 0: world.focus(b)
 
 func join_site(id: int):
-	var source = Model.Roads.root(sim.s)
+	var source = Model.Roads.local_root(sim.s, Valley.territory(id))
 	if source < 0:
 		hud.notify("先建成农专，才有可接入的路网。")
 		return
@@ -172,7 +188,7 @@ func join_site(id: int):
 	road_begin(source, id)
 
 func road_click(id: int, confirmed: bool = false):
-	if not Model.Roads.passable(sim.s, id):
+	if not world.has_tile(id) or not Model.Roads.passable(sim.s, id):
 		hud.notify("请选择已开通圩区的陆地。");return
 	if world.road_start < 0:
 		world.road_start = id
@@ -345,6 +361,8 @@ func command(cmd: String, arg = null):
 			if zone != 0 and zone not in sim.s.frontier.survey: return
 			world.build_tool = "";world.road_start = -1;world.road_end = -1
 			select(sim.s.frontier.home if zone == 0 else Valley.LANDMARKS[zone], true)
+			hud.notify("已抵达" + (Model.F.REGIONS[sim.s.frontier.region] + "主营地" if zone == 0 else Valley.TERRITORIES[zone] + "驿站"))
+			write_save("campaign")
 		"shipping_map": hud.panel_key = "frontier";hud.frontier_tab = "运输";hud.freight_from = 0;hud.freight_to = arg
 		"site_reserve": result = sim.reserve(false, arg)
 		"field_seed":

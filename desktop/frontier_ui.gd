@@ -124,6 +124,7 @@ static func crops(h, v):
 	var info = U.box(true, 5);info.size_flags_horizontal = Control.SIZE_EXPAND_FILL;sheet.add_child(info)
 	info.add_child(h.title_label(C.title(crop), 23))
 	info.add_child(U.label(preload("res://chronicle.gd").authored("crops", C.title(crop), "作物介绍"), 15, U.TEXT, true))
+	info.add_child(U.label("适栽地区　" + C.habitat(crop), 14, U.GOLD, true))
 	var cultivated = f.lines.has(crop)
 	if cultivated:
 		var line = f.lines[crop]
@@ -164,7 +165,7 @@ static func survey(h, parent):
 	var v = U.box(true, 7)
 	inset.add_child(v)
 	v.add_child(U.label("每次派两名空闲居民，消耗 4 口粮、1 木料。32 秒后归来，首次勘探会开放当地地块。", 15, U.TEXT, true))
-	v.add_child(U.label("新区可采集、耕种和建设。建造与播种用当地仓库的物资，可从「运输」调拨。", 14, U.DIM, true))
+	v.add_child(U.label("进入经营会切换至独立地图。新地的道路从当地驿站起铺，种粮和建材通过长途运输送达。", 14, U.DIM, true))
 	if s.frontier.has("envoy_last"): v.add_child(U.label(s.frontier.envoy_last, 14, U.GOLD, true))
 	for z in range(1, V.TERRITORIES.size()):
 		v.add_child(U.rule())
@@ -174,7 +175,7 @@ static func survey(h, parent):
 			top.add_child(h.btn("进入经营", "territory_visit", z, true))
 		else:
 			top.add_child(U.label("待勘探", 14, U.DIM))
-		v.add_child(U.label("物资仓库 · " + V.SECTORS[z], 13, U.DIM))
+		v.add_child(U.label("独立地图　72 格 · %s转运 · 远程路段 %d 秒" % [V.SECTORS[z], F.OVERLAND[z]], 13, U.DIM, true))
 		for j in s.frontier.missions:
 			if j.kind == "survey" and j.to == z:
 				countdown(h, v, "寻找" + C.title(j.crop) + "　剩余 %d 秒", j.due, U.GREEN)
@@ -232,7 +233,7 @@ static func freight(h, v):
 		var row = U.box(false, 4);v.add_child(row)
 		row.add_child(U.label("发自" if is_origin else "运至", 14, U.DIM))
 		for z in s.districts:
-			choice(h, row, V.SECTORS[z], "freight_place", [is_origin, z], z == (a if is_origin else b))
+			choice(h, row, F.depot_name(s, z), "freight_place", [is_origin, z], z == (a if is_origin else b))
 	var lane = F.route(s, a, b)
 	var count = lane.capacity
 	var name = "直达道路" if lane.road else "山间小径"
@@ -241,7 +242,8 @@ static func freight(h, v):
 		for stop in lane.stops: places.append(V.SECTORS[stop])
 		name = "经" + "、".join(places) + "转运"
 	v.add_child(U.label("%s　·　%d 秒　·　每批最多 %d 份" % [name, lane.time, count], 17, U.GOLD))
-	choice(h, v, "在地图上规划两地道路", "street_between", [a, b])
+	if a in s.frontier.survey or b in s.frontier.survey: v.add_child(U.label("行程包含远程路段。货物从出发仓扣除，到达后进入当地仓库。", 14, U.DIM, true))
+	choice(h, v, "在主营地规划驿口道路", "street_between", [a, b])
 	v.add_child(U.rule())
 	var modes = U.box(false, 5);v.add_child(modes)
 	modes.add_child(U.label("发运数量", 14, U.DIM))
@@ -256,12 +258,13 @@ static func freight(h, v):
 	if b == 3: v.add_child(U.label("迁往粮圩时优先派出农户。", 13, U.DIM, true))
 	for place in [a, b]:
 		var farmers = h.sim.farmer_count() if place == 0 else int(f.posts[place].farmers)
-		v.add_child(U.label("%s　%d 人（农户 %d）　%d 粮　%d 种　%d 木　%d 石" % [V.SECTORS[place], F.stock(s, place, "people"), farmers, F.stock(s, place, "food"), F.stock(s, place, "seed"), F.stock(s, place, "wood"), F.stock(s, place, "stone")], 14, U.TEXT, true))
-		if not s.cells[F.anchor(s, place)].connected: v.add_child(U.label("尚未通往农专 · 仅可徒步运送，常规生产暂停", 13, U.WARN, true))
+		v.add_child(U.label("%s　%d 人（农户 %d）　%d 粮　%d 种　%d 木　%d 石" % [F.depot_name(s, place), F.stock(s, place, "people"), farmers, F.stock(s, place, "food"), F.stock(s, place, "seed"), F.stock(s, place, "wood"), F.stock(s, place, "stone")], 14, U.TEXT, true))
+		if not s.cells[F.anchor(s, place)].connected:
+			v.add_child(U.label("主营地至驿口尚未通路 · 车队按山径速度行进" if place in f.survey else "尚未通往农专 · 仅可徒步运送，常规生产暂停", 13, U.WARN, true))
 		if place > 0:
 			v.add_child(U.label("口粮仓容 %d　" % h.T.storage(s, place) + F.LOCAL[place] + ("　上季缺 %d 粮" % f.posts[place].short if f.posts[place].short else ""), 13, U.DIM))
 	for j in f.missions:
-		if j.kind == "ship": countdown(h, v, "%s → %s　%d %s　" % [V.SECTORS[j.from], V.SECTORS[j.to], j.amount, F.LABEL[j.key]] + "剩余 %d 秒", j.due, U.GREEN)
+		if j.kind == "ship": countdown(h, v, "%s → %s　%d %s　" % [F.depot_name(s, j.from), F.depot_name(s, j.to), j.amount, F.LABEL[j.key]] + "剩余 %d 秒", j.due, U.GREEN)
 
 static func inventory(h, v):
 	var s = h.sim.s

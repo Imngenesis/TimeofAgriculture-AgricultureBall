@@ -19,7 +19,7 @@ static func workforce(h, v):
 	if not h.road_alerts.is_empty():
 		v.add_child(U.label("道路停工　%d 处" % h.road_alerts.size(), 16, U.WARN))
 		for id in h.road_alerts:
-			var link = h.btn("%s　%s　·　%s" % [V.address(id), m.location_name(id), "预览接路" if m.Roads.root(m.s) >= 0 else "选址建农专"], "street_to" if m.Roads.root(m.s) >= 0 else "academy", id if m.Roads.root(m.s) >= 0 else null)
+			var link = h.btn("%s　%s　·　%s" % [V.address(id), m.location_name(id), "预览接路" if m.Roads.local_root(m.s, V.territory(id)) >= 0 else "选址建农专"], "street_to" if m.Roads.local_root(m.s, V.territory(id)) >= 0 else "academy", id if m.Roads.local_root(m.s, V.territory(id)) >= 0 else null)
 			v.add_child(link)
 		v.add_child(U.rule())
 	var s = m.s

@@ -217,6 +217,11 @@ func game_view():
 	message.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ml = U.label("", 14, U.TEXT);ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.add_child(ml);refs.message = ml;refs.msgbox = message
+	var remote = U.panel(stage, 0.5, 0, 0.5, 0, Rect2i(-201, 76, 201, 119), Color(0.07, 0.15, 0.15, 0.95))
+	refs.remote = remote
+	var route = U.box(false, 8); U.inset(remote, 7).add_child(route)
+	route.add_child(U.icon("compass", 24)); refs.remote_name = U.label("", 15, U.GOLD); route.add_child(refs.remote_name)
+	route.add_child(U.space()); refs.local_stock = U.label("", 13, U.TEXT); route.add_child(refs.local_stock)
 	var guide = U.box(false, 5);stage.add_child(guide);U.rect(guide, 0, 1, 0, 1, Rect2i(19, -50, 260, -22))
 	guide.add_child(U.icon("compass", 24));guide.add_child(U.label("中键平移  ·  滚轮缩放", 13, U.TEXT))
 	var map = preload("res://valley_chart.gd").new()
@@ -266,6 +271,12 @@ func update_status():
 	refs.vacancies.text = "断路 %d　·　缺工 %d　→ 调度" % [road_alerts.size(), staff_alerts.size()]
 	refs.vacancies.modulate = U.WARN
 	refs.map.queue_redraw()
+	var zone = game.world.map_id
+	refs.remote.visible = zone > 0 and panel_key == ""
+	if zone > 0:
+		var local = s.frontier.posts[zone]
+		refs.remote_name.text = V.TERRITORIES[zone]
+		refs.local_stock.text = "当地仓　%d 粮 · %d 种 · %d 木 · %d 石" % [local.food, local.seed, local.wood, local.stone]
 	refs.water_stock.visible = s.frontier.region == 4
 	if refs.water_stock.visible:
 		var water = S.F.Farm.spring_water(s)
@@ -445,7 +456,7 @@ func inspection(id: int) -> String:
 		var next = S.F.Crops.for_sowing(s, id)
 		var seeds = S.F.Crops.seed_cost(s, next[0], next[1])
 		var status = "正在生长" if c.crop else ("等待春夏播种" if E.warehouse(s, V.sector(id)).seed >= seeds else "等待 %d 份种粮" % seeds)
-		if not c.crop and S.F.Crops.planting_reason(s, id, next[0]) != "": status = "等待发现适种作物"
+		if not c.crop and S.F.Crops.planting_reason(s, id, next[0]) != "": status = S.F.Crops.planting_reason(s, id, next[0])
 		if not c.connected: status = "断路 · 尚未投产"
 		if c.flood: status = "受淹 · 等待退水"
 		var coverage = []
@@ -461,6 +472,7 @@ func inspection(id: int) -> String:
 		elif c.kind in T.OPERATORS:
 			status = "操作员已到岗 · 设施运行中" if sim.assigned(job, true) > 0 else ("操作员赴任中" if sim.assigned(job) > 0 else "操作员空缺 · 服务暂停")
 		return condition + S.SERVICE[c.kind] + ("\n" + status if status != "" else "")
+	if V.is_relay(id): return "车队在这里卸下粮种和建材。按 G 从驿站向外铺路，沿线农田和设施即可投产。"
 	return "临河易涝，田堤可截住来水。" if V.tier(id) == 0 else "地势较高，适合建粮仓或开田。"
 
 func make_inspector(id: int):
@@ -489,11 +501,12 @@ func make_inspector(id: int):
 		v.add_child(U.label("当地仓　%d 粮　%d 种　%d 木　%d 石" % [bin.food, bin.seed, bin.wood, bin.stone], 13, U.GOLD, true))
 		v.add_child(btn("打开运输", "shipping_map", V.sector(id)))
 	if c.kind in S.Roads.WORKS or id == s.frontier.home:
-		if c.connected: v.add_child(U.label("道路已接入农专", 14, U.GREEN))
+		var hub = "农专" if V.territory(id) == 0 else "当地驿站"
+		if c.connected: v.add_child(U.label("道路已接入" + hub, 14, U.GREEN))
 		else:
 			v.add_child(U.label("断路 · " + ("畜栏与拓殖运输待接入" if id == s.frontier.home else "此处暂停生产与服务"), 15, U.WARN, true))
-			var connector = btn("接入农专 · 预览道路", "street_to", id, true)
-			connector.disabled = S.Roads.root(s) < 0;connector.tooltip_text = "先建成农专，再从农专延伸道路。";v.add_child(connector)
+			var connector = btn("接入" + hub + " · 预览道路", "street_to", id, true)
+			connector.disabled = S.Roads.local_root(s, V.territory(id)) < 0;connector.tooltip_text = "从" + hub + "修到这里，在本地路网上投产。";v.add_child(connector)
 	if sim.assigned(job) < sim.minimum_staff(job):
 		v.add_child(U.label("缺工 · 至少需要 1 人到岗", 15, U.WARN))
 	if sim.capacity(job) > 0 or sim.assigned(job) > 0:
@@ -524,14 +537,19 @@ func make_inspector(id: int):
 		else: v.add_child(U.label(plan_reason, 14, U.WARN, true))
 		v.add_child(U.label("当地共用种粮 %d 份 · 播种时扣除" % stock, 14, U.GREEN if stock >= cost else U.WARN, true))
 		for available in S.F.Crops.NAMES:
-			if available == next[0] or S.F.Crops.planting_reason(s, id, available) != "": continue
+			if available == next[0] or not s.frontier.lines.has(available): continue
+			var why = S.F.Crops.planting_reason(s, id, available)
+			if why != "":
+				var blocked = btn(S.F.Crops.title(available) + " · 本地不适栽", "frontier_action", ["sow", [id, available]])
+				blocked.disabled = true; blocked.tooltip_text = why; v.add_child(blocked)
+				continue
 			var preferred = s.frontier.preferred.get(available, "原种")
 			var required = S.F.Crops.seed_cost(s, available, preferred)
 			v.add_child(btn("下茬种%s · %d 份种粮" % [S.F.Crops.title(available), required], "frontier_action", ["sow", [id, available]]))
 		var shortfall = maxi(0, cost - stock)
 		if shortfall > 0 and plan_reason == "": v.add_child(btn("封存本田缺少的 %d 份种粮" % shortfall, "field_seed", id, true))
 		for variant in s.frontier.varieties.get(next[0], {}):
-			if variant != next[1]: v.add_child(btn("改种" + S.F.Crops.cultivar_title(next[0], variant), "frontier_action", ["sow", [id, next[0], variant]]))
+			if variant != next[1] and plan_reason == "": v.add_child(btn("改种" + S.F.Crops.cultivar_title(next[0], variant), "frontier_action", ["sow", [id, next[0], variant]]))
 		if S.F.Farm.Yards.manure_source(s, id) >= 0: Atlas.action(self, v, "施 1 厩肥 · 地力 +%d" % (14 if "manure_cycle" in s.tech else 10), "manure", id)
 	if s.frontier.yards.has(id): Atlas.yard_actions(self, v, id)
 	if c.kind == "academy" and c.project == "":
@@ -555,7 +573,7 @@ func make_inspector(id: int):
 			v.add_child(btn("停用高投入 · 免费" if c.fertilized else "启用化肥 · 2 粮 · 尾水风险", "field", [id, "fertilized"]))
 	if id == s.frontier.home or c.kind == "store" or c.kind == "farm":
 		v.add_child(btn("在本地封存两份种粮", "site_reserve", V.sector(id)))
-	if c.kind == "" and c.project == "" and V.tier(id) >= 0 and game.edge_job == "":
+	if c.kind == "" and c.project == "" and V.tier(id) >= 0 and not V.is_relay(id) and game.edge_job == "":
 		v.add_child(btn("在此开田", "place_here", ["farm", id]))
 		if "seed" in s.tech: v.add_child(btn("在此建牧场", "place_here", ["pasture", id]))
 		if sim.academy_id() < 0: v.add_child(btn("建农专 · 3 粮 / 3 木 / 1 石", "place_here", ["academy", id]))
@@ -813,10 +831,10 @@ func record_debug(line: String, report: Dictionary):
 	if debug_log.size() > 32: debug_log.pop_front()
 	if is_instance_valid(debug_output): debug_output.text = "\n\n".join(debug_log)
 
-func find_button(command: String, arg = null) -> Button:
+func find_button(command: String, arg = null, include_disabled: bool = false) -> Button:
 	var surface = modal if is_instance_valid(modal) else stage
 	for node in surface.find_children("*", "Button", true, false):
 		var payload = node.get_meta("arg") if node.has_meta("arg") else null
-		if node.is_visible_in_tree() and node.get_meta("command", "") == command and payload == arg and not node.disabled:
+		if node.is_visible_in_tree() and node.get_meta("command", "") == command and payload == arg and (include_disabled or not node.disabled):
 			return node
 	return null

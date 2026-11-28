@@ -28,10 +28,9 @@ func _draw():
 	var s = game.sim.s
 	draw_rect(Rect2(Vector2.ZERO, size), Color("#172b2c"))
 	draw_rect(Rect2(Vector2.ZERO, size), U.LINE, false, 1)
-	draw_string(get_theme_default_font(), Vector2(8, 16), "河谷舆图", HORIZONTAL_ALIGNMENT_LEFT, -1, 12, U.GOLD)
+	draw_string(get_theme_default_font(), Vector2(8, 16), V.TERRITORIES[game.world.map_id], HORIZONTAL_ALIGNMENT_LEFT, -1, 12, U.GOLD)
 	draw_string(get_theme_default_font(), Vector2(size.x - 55, 16), "新区 %d/3" % s.frontier.survey.size(), HORIZONTAL_ALIGNMENT_LEFT, -1, 12, U.DIM)
-	for id in s.cells.size():
-		if not V.is_visible(s, id): continue
+	for id in V.map_tiles(game.world.map_id):
 		var hue = [Color("#759688"), Color("#8caa89"), Color("#b5b591"), Color("#a69d79")][V.tier(id) + 1]
 		var zone = V.territory(id)
 		if zone > 0:
@@ -49,8 +48,7 @@ func _draw():
 			var z = lerpf(area.position.y, area.end.y, t)
 			water.append(chart_point(Vector2(V.river(z) + direction * V.breadth(z), z)))
 	draw_colored_polygon(water, Color("#507e81"))
-	for id in s.cells.size():
-		if not V.is_visible(s, id): continue
+	for id in V.map_tiles(game.world.map_id):
 		var c = s.cells[id]
 		var point = chart_point(V.center(id))
 		if c.kind in ["wood", "stone"]:
@@ -58,16 +56,20 @@ func _draw():
 		elif c.project != "" or (c.kind != "" and c.kind != "wild"):
 			draw_rect(Rect2(point - Vector2(2, 1.6), Vector2(4, 3.2)), U.GOLD)
 	for pair in s.streets.values():
+		if not game.world.has_tile(pair[0]): continue
 		var points = PackedVector2Array()
 		for p in F.Roads.points(pair): points.append(chart_point(p))
 		draw_polyline(points, Color("#e6c78c"), 1.25, true)
 	for z in s.frontier.posts:
+		if game.world.map_id != 0: continue
 		var base = chart_point(V.center(F.anchor(s, z)))
 		draw_circle(base, 3, Color("#d48c68"))
 	for zone in s.frontier.survey:
+		if zone != game.world.map_id: continue
 		var point = chart_point(V.center(V.LANDMARKS[zone]))
 		draw_circle(point, 2.5, U.GOLD, false, 1.0, true)
 	for j in s.frontier.missions:
+		if game.world.map_id != 0: continue
 		var point = chart_point(F.journey_point(j, s.time))
 		if field().has_point(point): draw_circle(point, 2.7, Color("#f8edac") if j.kind == "survey" else Color("#91dbe6"))
 	draw_arc(chart_point(game.world.camera_point), 6, 0, TAU, 24, Color.WHITE, 1.6, true)
@@ -78,8 +80,8 @@ func _gui_input(event):
 		if not f.has_point(event.position): return
 		var uv = (event.position - f.position) / f.size
 		var area: Rect2 = game.world.map_bounds
-		var id = V.cell_at(area.position + uv * area.size)
-		if V.is_visible(game.sim.s, id):
+		var id = V.map_pick(game.sim.s, game.world.map_id, area.position + uv * area.size)
+		if id >= 0:
 			if game.world.build_tool == "street": game.road_click(id)
 			else: game.command("jump", id)
 			accept_event()

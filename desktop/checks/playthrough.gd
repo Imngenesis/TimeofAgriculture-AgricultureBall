@@ -616,6 +616,62 @@ func route(index: int):
 	report("PASS route %d: %d seasons, population %d, food %d, seeds %d, downstream pollution %d, warnings %s, flooded/rescued/lost %s" % [index + 1, sim.s.turn, sim.s.pop, sim.s.food, sim.s.seed, sim.s.water[2], sim.s.policy.keys(), results.back()])
 	if index == 0: await capture("05-victory")
 
+func distant_maps():
+	sim.reset(0, 0)
+	var s = sim.s
+	s.food = 120; s.wood = 40; s.stone = 24; s.seed = 10
+	s.ledger = sim.book(s.food + s.seed, s.wood, s.stone)
+	s.tech = ["seed"]; s.cells[38].kind = "academy"
+	s.cells[37].kind = "store"; s.cells[37].level = 3
+	S.Roads.inherit_path(s, 38, 37); S.Roads.rebuild(s)
+	game.start_game(s)
+	await read_discoveries()
+	for zone in range(1, 4):
+		var crop = S.F.EXPEDITION_CROPS[zone][0]
+		var home_instance = game.world.get_instance_id()
+		await tap("survey_map")
+		if not check(game.hud.find_button("territory_visit", zone) == null, "closed destination"): return
+		await tap("frontier_action", ["survey", [zone,crop]])
+		await ticks(32); await read_discoveries()
+		await tap("survey_map"); await tap("territory_visit", zone)
+		var station = V.LANDMARKS[zone]
+		if not check(game.world.get_instance_id() != home_instance and game.world.map_id == zone and not game.world.has_tile(38) and game.world.has_tile(station) and sim.location_name(station) == "远地驿站" and sim.build_reason("farm",station) != "", "new independent scene and registered relay"): return
+		var mark = V.center(station)
+		if not check(V.map_pick(s,0,mark) == -1 and V.map_pick(s,zone,mark) == station, "isolated selection"): return
+		await frames(20); await capture("destination-"+str(zone))
+		if zone == 2:
+			var bin = s.frontier.posts[zone]
+			await tap("shipping_map", zone)
+			await tap("load_size", false)
+			for cargo in [["food", 4], ["wood", 2], ["seed", 4]]:
+				for unit in cargo[1]: await tap("frontier_action", ["ship", [0, zone, cargo[0], 1]])
+			if not check(bin.food == 0 and bin.wood == 0 and s.frontier.missions.size() == 10, "freight leaves the home store and remains in transit"): return
+			await tap("closepanel")
+			await ticks(S.F.route(s, 0, zone).time); await read_discoveries()
+			if not check(bin.food == 4 and bin.wood == 2 and bin.seed == 4, "supplies delivered to the remote store"): return
+			var plot = V.nb(station, 0)
+			await key(KEY_G)
+			await choose_cell(station); await choose_cell(plot)
+			if not check(s.cells[plot].connected, "local depot road"): return
+			await tap("street_end")
+			await tap("panel", "build"); await tap("tool", "farm"); await choose_cell(plot)
+			if not check(s.cells[plot].project == "farm" and bin.food < 4, "construction uses delivered food and timber"): return
+			await tap("territory_visit",0)
+			await ticks(56); await read_discoveries()
+			if not check(s.cells[plot].kind == "farm", "remote construction proceeds at home"): return
+			await tap("survey_map"); await tap("territory_visit", zone); game.command("jump",plot)
+			var blocked = game.hud.find_button("frontier_action",["sow",[plot,"稻"]],true)
+			if not check(blocked != null and blocked.disabled and S.F.Crops.field_species(s,plot) == "薯", "field offers local potato and explains incompatible rice"): return
+			await capture("east-field")
+			game.write_save("campaign"); game.show_title(); await tap("continue"); await read_discoveries()
+			s = sim.s
+			if not check(game.world.map_id == zone and s.cells[plot].kind == "farm", "resume on developed remote map"): return
+		await tap("territory_visit",0)
+		if not check(game.world.map_id == 0 and game.world.has_tile(38) and not game.world.has_tile(station), "home excludes every distant tile"): return
+	await tap("survey_map"); await capture("expedition-atlas")
+	report("PASS three independent Godot scenes, remote construction and local roads, delayed freight, planting limits, return and save/resume")
+	game.shutdown()
+
 func frontier_campaign():
 	await tap("new"); await tap("region", 4); await capture("beta-start")
 	await tap("difficulty", 0)
@@ -633,7 +689,7 @@ func frontier_campaign():
 	await tap("survey_map")
 	var remote = V.LANDMARKS[1]
 	if not check(game.hud.find_button("territory_visit", 1) == null and not V.is_visible(s, remote), "unexplored territory has no enter button and is hidden from the map"): return
-	await tap("frontier_action", ["survey", [1, "粟"]])
+	await tap("frontier_action", ["survey", [1, "玉米"]])
 	if not check(s.pop == 8 and S.F.people_total(s) == 10 and sim.free_beds() == 0, "departing scouts reserve two beds"): return
 	await ticks(7)
 	await tap("pausemenu"); await tap("save")
@@ -645,17 +701,17 @@ func frontier_campaign():
 	game.sim_step()
 	if not check(game.paused and game.dialog_key == "incident" and s.incidents.front().kind == "exploration", "first return pauses to announce the unlocked land"): return
 	await read_discoveries()
-	if not check(s.pop == 10 and s.frontier.samples["粟"] == [2, 2] and 1 in s.districts, "scouts return once with two millet parents"): return
+	if not check(s.pop == 10 and s.frontier.samples["玉米"] == [2, 2] and 1 in s.districts, "scouts return once with two maize parents"): return
 	await tap("survey_map")
 	await capture("beta-expeditions")
 	await tap("territory_visit", 1)
-	if not check(game.world.selected == remote and game.world.destination == V.center(remote), "enter management focuses the unlocked territory"): return
+	if not check(game.world.map_id == 1 and not game.world.has_tile(s.frontier.home) and game.world.selected == remote and game.world.destination == V.center(remote), "enter management loads the northern board"): return
 	await choose_cell(remote)
 	await capture("beta-new-land")
 	await tap("territory_visit", 0)
-	if not check(game.world.selected == s.frontier.home and game.world.map_bounds.has_point(V.center(remote)), "home shortcut returns to the original camp within the expanded map"): return
-	await tap("panel", "frontier"); await tap("frontier_tab", "种圃"); await tap("atlas_crop", "粟")
-	await tap("frontier_action", ["trial", ["粟", 0]])
+	if not check(game.world.selected == s.frontier.home and game.world.map_id == 0 and not game.world.has_tile(remote), "home shortcut loads the camp map"): return
+	await tap("panel", "frontier"); await tap("frontier_tab", "种圃"); await tap("atlas_crop", "玉米")
+	await tap("frontier_action", ["trial", ["玉米", 0]])
 	await learn("seed")
 	var yard = 36
 	await build("pasture", yard); await finish_site(yard)
@@ -675,22 +731,24 @@ func frontier_campaign():
 	await tap("frontier_action", ["ship", [0, 1, "people", 1]])
 	await tap("frontier_action", ["ship", [0, 1, "food", 1]])
 	await capture("beta-roads")
-	await ticks(32)
-	if not check(s.frontier.lines.has("粟") and s.frontier.posts[1].people == 1 and s.frontier.posts[1].food >= 1, "delivered cargo, resident and domesticated crop are usable"): return
-	await tap("frontier_tab", "种圃"); await tap("atlas_crop", "粟")
-	await tap("frontier_action", ["trial", ["粟", 1]])
+	await ticks(maxi(32, S.F.route(s, 0, 1).time))
+	if not check(s.frontier.lines.has("玉米") and s.frontier.posts[1].people == 1 and s.frontier.posts[1].food >= 1, "delivered cargo, resident and domesticated crop are usable"): return
+	await tap("frontier_tab", "种圃"); await tap("atlas_crop", "玉米")
+	await tap("frontier_action", ["trial", ["玉米", 1]])
 	await capture("beta-crops")
 	await tap("closepanel")
 	await tap("panel", "crew"); await tap("reserve", false); await tap("closepanel")
 	await build("farm", 37); await finish_site(37)
-	await visit(37); await tap("frontier_action", ["sow", [37, "粟"]])
+	await visit(37); await tap("frontier_action", ["sow", [37, "玉米"]])
 	for n in 220:
-		if failed or (s.cells[37].crop and S.F.Crops.field_species(s, 37) == "粟"): break
-		if s.seed < 2 and s.food >= 2 and not s.cells[37].crop: await tap("site_reserve", 0)
+		if failed or (s.cells[37].crop and S.F.Crops.field_species(s, 37) == "玉米" and s.frontier.lines["玉米"].vigor == 1): break
+		var plan = S.F.Crops.for_sowing(s, 37)
+		if not s.cells[37].crop and s.seed < S.F.Crops.seed_cost(s, plan[0], plan[1]) and s.food >= 2:
+			await tap("site_reserve", 0)
 		await ticks(1)
-	if not check(s.cells[37].crop and S.F.Crops.field_species(s, 37) == "粟" and s.frontier.lines["粟"].vigor == 1, "bred millet is growing in a player-operated field"): return
-	await visit(37); await zoom_view(MOUSE_BUTTON_WHEEL_UP, 5); await capture("beta-millet-field")
-	report("PASS coastal UI: region art, freshwater, scouts and saved return, two parents, milk and eggs, road, freight, migration and actual millet crop")
+	if not check(s.cells[37].crop and S.F.Crops.field_species(s, 37) == "玉米" and s.frontier.lines["玉米"].vigor == 1, "bred maize is growing in a player-operated field; field %s / seed %d / workers %d / turn %d / line %s" % [s.cells[37],s.seed,sim.assigned("t37"),s.turn,s.frontier.lines["玉米"]]): return
+	await visit(37); await zoom_view(MOUSE_BUTTON_WHEEL_UP, 5); await capture("beta-maize-field")
+	report("PASS coastal UI: region art, freshwater, scouts and saved return, two parents, milk and eggs, road, freight, migration and actual maize crop")
 	game.shutdown(0)
 
 func lesson_campaign(practice: bool = false):
@@ -759,8 +817,8 @@ func lesson_campaign(practice: bool = false):
 	if not check(S.Study.discovered(s, "稻") and s.frontier.lines.has("稻"), "exploration opens new crop research and unlocks the original line"): return
 	await capture("formal-new-crop"); await tap("closepanel")
 	await visit(39)
-	await tap("frontier_action", ["sow", [39, "稻"]])
-	if not check(S.F.Crops.for_sowing(s, 39)[0] == "稻", "field inspector plans the newly discovered crop"): return
+	var rice = game.hud.find_button("frontier_action", ["sow", [39, "稻"]],true)
+	if not check(rice != null and rice.disabled and rice.tooltip_text.contains("南汊"), "field inspector explains the destination for the discovered rice"): return
 	await key(KEY_G); await tap("street_mode"); await choose_cell(38); await choose_cell(39)
 	if not check(s.cells[39].connected, "demolition waits for confirmation"): return
 	await tap("street_confirm")
@@ -1109,6 +1167,8 @@ func run(main, out: String):
 		return
 	if "--formal-test" in OS.get_cmdline_user_args():
 		await frames(10); await lesson_campaign();return
+	if "--distant-maps" in OS.get_cmdline_user_args():
+		await frames(8); await distant_maps(); return
 	if "--frontier-test" in OS.get_cmdline_user_args():
 		await frames(10)
 		await frontier_campaign()

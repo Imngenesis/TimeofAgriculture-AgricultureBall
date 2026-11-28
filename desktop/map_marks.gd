@@ -37,6 +37,7 @@ func _draw():
 	for id in game.hud.road_alerts:
 		if id not in marked: marked.append(id)
 	for id in marked:
+		if not w.has_tile(id): continue
 		var p = w.camera.unproject_position(V.v3(V.center(id), 1.12 if id == s.frontier.home else 0.79))
 		if not Rect2(12, 74, size.x - 24, size.y - 155).has_point(p): continue
 		var name = game.sim.location_name(id)

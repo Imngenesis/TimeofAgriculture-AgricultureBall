@@ -64,7 +64,7 @@ func habitats_and_lines():
 	m.assign("t19", 1)
 	for k in 36: m.work()
 	expect(f.samples.get("稻", [0, 0])[0] > 0, "real foragers collect seed at the local site")
-	var crop = "粟"
+	var crop = "豆"
 	C.add_sample(f, crop, 0, 2)
 	act(m, "trial", [crop, 0])
 	expect( not f.lines.has(crop) and f.trials.has(crop) and f.samples[crop][0] == 0, "domestication consumes wild stock and takes time")
@@ -114,6 +114,9 @@ func habitats_and_lines():
 
 func travel_and_storage():
 	var m = campaign(4)
+	m.s.cells[37].kind = "store"; m.s.cells[37].level = 2
+	F.Roads.inherit_path(m.s, 38, 37); F.Roads.rebuild(m.s)
+	m.s.food = 115; m.s.ledger.opening = 115
 	var s = m.s
 	var f = s.frontier
 	act(m, "survey", [1, "粟"])
@@ -134,7 +137,7 @@ func travel_and_storage():
 	for z in [1, 2]:
 		act(m, "road", [0, z])
 		var route = F.route(s, 0, z)
-		expect(route.road and route.time < F.travel_time(route.path, false), "road changes actual delivery time")
+		expect(route.road and route.time < F.travel_time(route.path, false) + F.OVERLAND[z], "road changes actual delivery time")
 	expect(F.route(s, 1, 2).road and F.Roads.path(s, F.anchor(s, 1), F.anchor(s, 2), true).size() > 2, "two roads form a usable inter-colony trade route")
 	var wood = s.wood
 	act(m, "ship", [0, 1, "wood", 8])
@@ -148,7 +151,7 @@ func travel_and_storage():
 	expect(f.posts[1].wood == 1 and f.posts[2].wood == 7 and f.posts[2].people == 1 and F.people_total(s) == 10, "direct trade and migration conserve quantities")
 	act(m, "ship", [2, 0, "people", 1])
 	expect(F.incoming(s) == 1 and m.free_beds() == 0, "homebound resident reserves a bed")
-	clock_ticks(m, F.route(s, 0, 2).time)
+	clock_ticks(m, f.missions.back().due - s.time)
 	expect(s.pop == 10 and f.posts[2].people == 0, "return to the camp worker pool")
 	f.posts[2].people = 1
 	F.season(m)
@@ -165,7 +168,7 @@ func travel_and_storage():
 	expect(through.road and s.cells[F.anchor(s, 3)].connected and s.cells[F.anchor(s, 1)].connected and s.cells[F.anchor(s, 2)].connected, "a cart can traverse the entire four-settlement road network")
 
 func envoy_and_field_plans():
-	var m = campaign()
+	var m = campaign(3)
 	var s = m.s
 	var f = s.frontier
 	f.envoy_rng = 1
@@ -176,27 +179,28 @@ func envoy_and_field_plans():
 	var books = F.E.flows(s.last_ledger)
 	expect(f.lines.size() == 2 and s.seed == 2 and s.last_ledger.seed_gifts == 2 and s.last_ledger.opening + books[0] - books[1] == s.last_ledger.ending, "an envoy unlocks an unknown crop and books shared seed")
 	expect(f.envoy_last.contains("使者"), "envoy discovery is visible in the survey history")
-	F.unlock_crop(s, "粟")
+	F.unlock_crop(s, "豆")
 	F.unlock_crop(s, "薯")
+	F.unlock_crop(s, "麦")
 	for id in [37, 39]:
 		s.cells[id].kind = "farm"
 		F.Roads.inherit_path(s, 38, id)
 		m.assign("t" + str(id), 1)
 	F.Roads.rebuild(s)
 	s.seed = 3
-	act(m, "sow", [37, "粟"])
+	act(m, "sow", [37, "豆"])
 	act(m, "sow", [39, "薯"])
 	expect(s.seed == 3, "choosing crops does not debit the common seed inventory")
 	for i in 24: m.work()
-	expect(s.cells[37].crop and not s.cells[39].crop and s.seed == 2, "millet spends one seed while potatoes wait for their three")
+	expect(s.cells[37].crop and not s.cells[39].crop and s.seed == 2, "beans spend one seed while potatoes wait for their three")
 	expect(C.for_sowing(s, 39)[0] == "薯", "a blocked field keeps its independent crop plan")
 	expect(m.field_seed(39) == "", "reserve the shortfall for the selected field")
 	for i in 24: m.work()
 	expect(s.cells[39].crop and C.field_species(s, 39) == "薯" and s.seed == 0, "potatoes sow when three shared seeds are available")
-	act(m, "sow", [39, "稻"])
+	act(m, "sow", [39, "麦"])
 	var saved = Model.new()
 	saved.restore(bytes_to_var(var_to_bytes(s)))
-	expect(C.field_species(saved.s, 39) == "薯" and C.for_sowing(saved.s, 39)[0] == "稻" and C.for_sowing(saved.s, 37)[0] == "粟", "each field keeps its crop and next plan through saving")
+	expect(C.field_species(saved.s, 39) == "薯" and C.for_sowing(saved.s, 39)[0] == "麦" and C.for_sowing(saved.s, 37)[0] == "豆", "each field keeps its crop and next plan through saving")
 	expect(saved.s.frontier.envoy_rng == f.envoy_rng, "envoy random state survives saving")
 
 func local_production():
@@ -292,14 +296,19 @@ func new_territories():
 			expect(not V.is_open(s, site) and m.build_reason("house", site) != "" and F.Roads.path(s, s.frontier.home, site).is_empty(), "a depot alone does not unlock remote territory")
 			act(m, "survey", [zone, F.EXPEDITION_CROPS[zone][0]])
 			var job = s.frontier.missions[0]
-			expect(job.path[-1].is_equal_approx(V.center(site)) and not V.is_visible(s, site), "outbound route targets the locked territory")
+			expect(job.path[-1].is_equal_approx(V.center(F.anchor(s, zone))) and not V.is_visible(s, site), "outbound party leaves via the home gateway")
 			s.time = job.due
 			F.tick(m)
-			expect(V.is_open(s, site) and V.bounds(s).has_point(V.center(site)), "returning scouts expand the playable map and camera bounds")
-			expect(F.Roads.path(s, s.frontier.home, site).size() > 1, "all starting habitats can reach each revealed region")
+			expect(V.is_open(s, site) and V.bounds(zone).has_point(V.center(site)) and not V.on_map(s, 0, site), "returning scouts unlock a separate playable board")
+			expect(F.Roads.path(s, s.frontier.home, site).is_empty() and F.Roads.quote(s, s.frontier.home, site).reason != "", "roads cannot cross maps")
+			for tile in V.map_tiles(zone):
+				for d in 6:
+					var other = V.nb(tile,d)
+					expect(other < 0 or V.territory(other) == zone, "no cross-map hex adjacency")
+				if V.tier(tile) >= 0: expect(not F.Roads.path(s, site, tile).is_empty(), "every land plot connects to its local station")
 			for id in Model.EXPEDITION_SITES[zone]:
 				expect(s.cells[id].kind == Model.EXPEDITION_SITES[zone][id] and V.tier(id) >= 0, "local resource sites unlock on dry ground")
-	var farm = V.LANDMARKS[1]
+	var farm = V.nb(V.LANDMARKS[1], 0)
 	m = campaign()
 	act(m, "survey", [1, "粟"])
 	m.s.time = 32
@@ -308,7 +317,7 @@ func new_territories():
 	var bin = F.E.warehouse(s, 1)
 	bin.merge({"food": 12, "seed": 2, "wood": 6, "stone": 3}, true)
 	s.tech.append("seed")
-	expect(F.Roads.build(s, 38, farm) == "" and s.cells[farm].connected, "ordinary roads connect the new farmland to the academy")
+	expect(F.Roads.build(s, V.LANDMARKS[1], farm) == "" and s.cells[farm].connected, "local roads connect the new farmland to its station")
 	var home_food = s.food
 	expect(m.construct("farm", farm) == "" and bin.food == 12 - Model.BUILD.farm[2] and s.food == home_food, "new farms charge their local warehouse")
 	expect(m.finish_project("t" + str(farm)), "farm completes with the existing construction pipeline")

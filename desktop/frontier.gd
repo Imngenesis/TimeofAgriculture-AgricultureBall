@@ -8,6 +8,7 @@ const Crops = preload("res://crop_book.gd")
 const Farm = preload("res://farmstead.gd")
 const REGIONS = Crops.REGIONS
 const START = Crops.START
+const OVERLAND = [0, 18, 28, 36]
 const POSTS = [28, 73, 125, 177]
 const HOMES = [28, 27, 20, 45]
 const LOCAL_HOME = [28, 20, 27, 45, 29, 36]
@@ -81,6 +82,10 @@ static func travel_time(path: PackedVector2Array, road: bool) -> int:
 	for i in path.size() - 1: distance += path[i].distance_to(path[i + 1])
 	return 2 + ceili(distance / (2.55 if road else 1.05))
 
+static func depot_name(s: Dictionary, zone: int) -> String:
+	if zone == 0: return V.TERRITORIES[0]
+	return V.TERRITORIES[zone] if zone in s.frontier.survey else V.SECTORS[zone]
+
 static func route(s: Dictionary, a: int, b: int) -> Dictionary:
 	var start = anchor(s, a)
 	var end = anchor(s, b)
@@ -92,6 +97,8 @@ static func route(s: Dictionary, a: int, b: int) -> Dictionary:
 		for place in s.districts:
 			if place not in [a, b] and anchor(s, place) == tile: stops.append(place)
 	var seconds = travel_time(line, paved)
+	if a in s.frontier.survey: seconds += OVERLAND[a]
+	if b in s.frontier.survey: seconds += OVERLAND[b]
 	if "long_distance_trade" in s.tech: seconds = maxi(1, ceili(seconds * 0.75))
 	var capacity = 4
 	if paved:
@@ -240,7 +247,7 @@ static func action(m, cmd: String, arg) -> String:
 			f.last = V.address(id) + "下茬安排种植" + Crops.title(arg[1]) + "。"
 		"survey":
 			var z = int(arg[0])
-			var path = route_points(s, 0, z, V.LANDMARKS[z])
+			var path = route_points(s, 0, z)
 			s.food -= 4
 			s.ledger.explore += 4
 			E.supply(s, "wood", -1)
@@ -258,7 +265,7 @@ static func action(m, cmd: String, arg) -> String:
 			if mission.key == "people": mission.farmers = depart_resident(m, mission.from, mission.to == 3)
 			else: exchange(m, mission.from, mission.key, - mission.amount)
 			f.missions.append(mission)
-			f.last = "%s发往%s，%d 秒后到达。" % [LABEL[arg[2]], V.SECTORS[arg[1]], itinerary.time]
+			f.last = "%s发往%s，%d 秒后到达。" % [LABEL[arg[2]], depot_name(s, arg[1]), itinerary.time]
 		_:
 			Farm.act(s, cmd, arg)
 			f.last = {"well": "集雨池已接好，下次季末生效。", "hens": "鸡群已经入栏。", "goats": "山羊已经入栏。", "feed": "四份饲料已经入库。", "brood": "幼畜开始哺育，已预留栏位。", "provision": "蛋奶折为口粮，已登记粮账。", "manure": "厩肥已施入农田。"}[cmd]
@@ -281,6 +288,7 @@ static func tick(m):
 			if first_visit:
 				f.survey.append(j.to)
 				m.reveal_territory(j.to)
+				Roads.rebuild(s)
 			arrive_residents(m, 0, j.amount, j.farmers)
 			var discovered = unlock_crop(s, j.crop)
 			var samples = 3 if "foreign_introduction" in s.tech else 2

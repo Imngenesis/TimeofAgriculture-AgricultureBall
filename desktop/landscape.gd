@@ -16,18 +16,19 @@ static func _land_color(x: float, z: float) -> Color:
 	var bank = Color("#a39670").lerp(Color("#807d60"), 0.4 + 0.4 * cos(z * 0.97))
 	return bank.lerp(c, smoothstep(0.12, 1.7, distance))
 
-static func terrain():
+static func terrain(zone: int):
 	var mesh = G.new()
 	var step = 0.62
-	var cols = 218
-	var rows = 193
+	var middle = V.bounds(zone).get_center()
+	var cols = 187
+	var rows = 169
 	var pts = PackedVector3Array()
 	var norms = PackedVector3Array()
 	var shades = PackedColorArray()
 	for j in rows:
 		for i in cols:
-			var x = -58.59 + i * step
-			var z = -54.87 + j * step
+			var x = middle.x + (i - (cols - 1) * 0.5) * step
+			var z = middle.y + (j - (rows - 1) * 0.5) * step
 			pts.append(Vector3(x, V.ground(x, z), z))
 			norms.append(Vector3(V.ground(x - 0.12, z) - V.ground(x + 0.12, z), 0.24, V.ground(x, z - 0.12) - V.ground(x, z + 0.12)).normalized())
 			shades.append(_land_color(x, z))
@@ -38,11 +39,11 @@ static func terrain():
 				mesh.gradient_triangle(pts[t[0]], pts[t[1]], pts[t[2]], shades[t[0]], shades[t[1]], shades[t[2]], norms[t[0]], norms[t[1]], norms[t[2]])
 	return mesh
 
-static func river_mesh():
+static func river_mesh(zone: int):
 	var g = G.new()
 	var span = 0.34
 	for j in 354:
-		var z = -55.0 + j * span
+		var z = V.bounds(zone).get_center().y - 58.0 + j * span
 		var z2 = z + span
 		for lane in 6:
 			var l = -1.0 + lane / 3.0
@@ -65,12 +66,13 @@ static func tuft(g, p: Vector3, h: float, col: Color, rng: RandomNumberGenerator
 		if heads and i < 3:
 			g.beam(tip, tip + bend * 0.33 + Vector3.UP * h * 0.1, h * 0.047, h * 0.016, Color("#bb9c5a"), 4)
 
-static func backdrop(woods: Array):
+static func backdrop(woods: Array, zone: int):
 	var g = G.new()
 	var rng = RandomNumberGenerator.new()
-	rng.seed = 70173
+	rng.seed = 70173 + 4703 * zone
+	var middle = V.bounds(zone).get_center()
 	for i in 4200:
-		var p = Vector2(rng.randf_range(-37, 55), rng.randf_range(-35, 39))
+		var p = middle + Vector2(rng.randf_range(-38, 38), rng.randf_range(-35, 35))
 		var bank = absf(p.x - V.river(p.y)) - V.breadth(p.y)
 		if bank < -0.2: continue
 		var id = V.cell_at(p)
@@ -80,7 +82,7 @@ static func backdrop(woods: Array):
 		var h = rng.randf_range(0.14, 0.38) * (1.25 if bank < 0.6 else 1.0)
 		tuft(g, V.v3(p), h, Color("#899058") if bank > 0.6 else Color("#7f8250"), rng, bank < 0.7)
 	for i in 540:
-		var p = Vector2(rng.randf_range(-37, 55), rng.randf_range(-36, 39))
+		var p = middle + Vector2(rng.randf_range(-38, 38), rng.randf_range(-36, 36))
 		var id = V.cell_at(p)
 		var bank = absf(p.x - V.river(p.y)) - V.breadth(p.y)
 		if bank < 0.7: continue
@@ -93,19 +95,19 @@ static func backdrop(woods: Array):
 		if bank > 2.4 and i % 7 == 0:
 			g.crown(V.v3(p + Vector2(0.31, 0.09), 0.14), Vector3(0.3, 0.22, 0.29), LEAF[i % LEAF.size()], i * 1.7)
 	for i in 75:
-		var z = rng.randf_range(-23, 22)
+		var z = middle.y + rng.randf_range(-23, 22)
 		var side = 1.0 if i % 2 == 0 else -1.0
 		var p = Vector2(V.river(z) + side * (V.breadth(z) + rng.randf_range(-0.17, 0.75)), z)
 		g.oval(V.v3(p, 0.035), Vector3(0.18, 0.11, 0.15) * rng.randf_range(0.5, 1.9), STONE, i, 6, 3)
 	for j in 50:
-		var z = rng.randf_range(-22, 22)
+		var z = middle.y + rng.randf_range(-22, 22)
 		var side = 1 if j % 2 else -1
 		var base = Vector2(V.river(z) + side * (V.breadth(z) + 0.48), z)
 		for k in rng.randi_range(7, 15):
 			var p = base + Vector2(rng.randf_range(-0.35, 0.35), rng.randf_range(-0.7, 0.7))
 			tuft(g, V.v3(p), rng.randf_range(0.33, 0.64), Color("#798853"), rng, k % 3 == 0)
-	_wharf(g)
-	for z in [-3.5, 4.8]:
+	if zone == 0: _wharf(g)
+	for z in V.bridge_levels(zone):
 		var half = V.breadth(z) + 1.75
 		var x = V.river(z)
 		for i in 31:

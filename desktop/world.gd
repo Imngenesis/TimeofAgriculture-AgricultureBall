@@ -14,6 +14,7 @@ var road_start = -1
 var road_end = -1
 var parties = {}
 var terrain_region = -1
+var map_id = 0
 var camera = Camera3D.new()
 var sun = DirectionalLight3D.new()
 var env = Environment.new()
@@ -57,9 +58,16 @@ var overlay_stamp = ""
 var target_atmosphere = 0.0
 var atmosphere = 0.0
 
-func setup(model):
+func has_tile(id: int) -> bool:
+	return V.on_map(sim.s, map_id, id)
+
+func setup(model, zone: int = 0):
 	sim = model
-	terrain_region = sim.s.frontier.region
+	map_id = zone
+	map_bounds = V.bounds(zone)
+	terrain_region = sim.s.frontier.region if zone == 0 else V.BIOMES[zone]
+	camera_point = map_bounds.get_center()
+	destination = camera_point
 	solid.vertex_color_use_as_albedo = true
 	solid.roughness = 0.92
 	solid.cull_mode = BaseMaterial3D.CULL_DISABLED
@@ -73,16 +81,16 @@ func setup(model):
 	earth.set_shader_parameter("dryland", 1.0 if terrain_region == 1 else (0.58 if terrain_region == 5 else 0.0))
 	earth.set_shader_parameter("highland", 1.0 if terrain_region == 3 else (0.42 if terrain_region == 5 else 0.0))
 	earth.set_shader_parameter("meadow", preload("res://art/floodplain-grass.png"))
-	add_child(L.terrain().bake(earth))
+	add_child(L.terrain(zone).bake(earth))
 	water_material.shader = preload("res://water.gdshader")
 	water_material.set_shader_parameter("estuary", 1.0 if terrain_region == 4 else 0.0)
-	add_child(L.river_mesh().bake(water_material))
+	add_child(L.river_mesh(zone).bake(water_material))
 	flood_material.shader = preload("res://flood.gdshader")
 	buildings.shader = preload("res://farm_surface.gdshader")
 	buildings.set_shader_parameter("reed_roof", preload("res://art/reed-thatch.png"))
 	rice_material = Foliage.material(preload("res://art/rice-clump.png"), true)
 	rice_material.set_shader_parameter("rice", true)
-	var scenery = L.backdrop(woods).bake(solid)
+	var scenery = L.backdrop(woods, zone).bake(solid)
 	add_child(scenery)
 	Foliage.record_clearances(woods)
 	for texture in [preload("res://art/valley-elm.png"), preload("res://art/river-willow.png")]:
@@ -123,13 +131,13 @@ func setup(model):
 
 func refresh_grid():
 	mapped_territories = sim.s.frontier.survey.duplicate()
-	map_bounds = V.bounds(sim.s)
+	map_bounds = V.bounds(map_id)
 	var lines = G.new()
-	for i in sim.s.cells.size():
-		if not V.is_visible(sim.s, i) or V.tier(i) < 0: continue
+	for i in V.map_tiles(map_id):
+		if V.tier(i) < 0: continue
 		for d in 6:
 			var other = V.nb(i, d)
-			if other < i and V.is_visible(sim.s, other) and V.tier(other) >= 0: continue
+			if other < i and has_tile(other) and V.tier(other) >= 0: continue
 			_line(lines, V.corner(i, d), V.corner(i, d + 1), 0.022, Color(0.9, 0.87, 0.65, 0.46), 0.11)
 	grid_node = _replace(grid_node, lines, overlay_material)
 
@@ -173,7 +181,8 @@ func _replace(old: Node3D, g, material: Material) -> Node3D:
 
 func _flood_surface():
 	var wet = {}
-	for i in sim.s.flood_cells: wet[i] = true
+	for i in sim.s.flood_cells:
+		if has_tile(i): wet[i] = true
 	var geo = G.new()
 	var stride = 0.32
 	var points = PackedVector3Array()
@@ -187,7 +196,7 @@ func _flood_surface():
 			var x = stream + (k - width * 0.5) * stride
 			var p = Vector2(x, z)
 			var bank = absf(x - stream)
-			var id = V.cell_at(p)
+			var id = V.map_pick(sim.s, map_id, p)
 			var weight = 0.0
 			var sum = 0.0
 			if id >= 0:
@@ -215,8 +224,8 @@ func _flood_surface():
 func refresh_sites(force: bool):
 	var developed = PackedByteArray()
 	developed.resize(sim.s.cells.size())
-	for id in sim.s.cells.size():
-		if not V.is_visible(sim.s, id):
+	for id in V.map_tiles(map_id):
+		if not has_tile(id):
 			if sites.has(id): sites[id].hide();sites[id].queue_free();sites.erase(id)
 			site_appearance.erase(id)
 			continue
@@ -255,7 +264,8 @@ func refresh_sites(force: bool):
 			add_child(trees)
 	if force or not sim.s.edges.is_empty() or is_instance_valid(embankments):
 		var g = G.new()
-		for edge in sim.s.edges.values(): L.dike(g, edge)
+		for edge in sim.s.edges.values():
+			if has_tile(edge.a): L.dike(g, edge)
 		embankments = _replace(embankments, g, solid)
 
 func refresh_routes(force: bool):
@@ -264,10 +274,11 @@ func refresh_routes(force: bool):
 	if force or trade_layout != layout:
 		trade_layout = layout
 		var geometry = G.new()
-		FrontierArt.network(geometry, sim.s)
+		FrontierArt.network(geometry, sim.s, map_id)
 		trade_roads = _replace(trade_roads, geometry, solid)
 	var active = {}
 	for j in f.missions:
+		if map_id != 0: continue
 		active[j.id] = true
 		if parties.has(j.id) and not force: continue
 		if parties.has(j.id): parties[j.id].hide();parties[j.id].queue_free()
@@ -306,7 +317,7 @@ func refresh(force: bool = false):
 		if not menu_mode:
 			var predicted = sim.flood_map() if risk == "flood" else []
 			for i in sim.s.cells.size():
-				if not V.is_visible(sim.s, i): continue
+				if not has_tile(i): continue
 				var c = sim.s.cells[i]
 				if risk == "flood" and sim.s.flood_time == 0 and predicted.has(i): _tile(g, i, Color(0.87, 0.56, 0.25, 0.4), 0.12)
 				elif risk == "soil" and c.kind == "farm": _tile(g, i, Color(0.84, 0.43, 0.19, clampf((95 - c.soil) / 88.0, 0.16, 0.79)), 0.15)
@@ -390,7 +401,7 @@ func advance_frame(dt: float, alpha: float):
 	elif not menu_mode and sim.s.flood_time > 0:
 		level = 0.24 * clampf((float(sim.s.flood_time) - alpha) / 8.0, 0, 1)
 	water_material.set_shader_parameter("river_level", level)
-	earth.set_shader_parameter("season_tint", [Vector3(0.95, 1.03, 0.95), Vector3(0.94, 1.02, 0.92), Vector3(1.045, 0.99, 0.9), Vector3(0.97, 0.93, 0.9)][sim.s.turn % 4] * [Vector3.ONE, Vector3(1.18, 0.91, 0.72), Vector3(0.95, 1.03, 0.92), Vector3(0.89, 0.92, 1.02), Vector3(0.93, 1.02, 1.07), Vector3(1.08, 0.99, 0.82)][sim.s.frontier.region])
+	earth.set_shader_parameter("season_tint", [Vector3(0.95, 1.03, 0.95), Vector3(0.94, 1.02, 0.92), Vector3(1.045, 0.99, 0.9), Vector3(0.97, 0.93, 0.9)][sim.s.turn % 4] * [Vector3.ONE, Vector3(1.18, 0.91, 0.72), Vector3(0.95, 1.03, 0.92), Vector3(0.89, 0.92, 1.02), Vector3(0.93, 1.02, 1.07), Vector3(1.08, 0.99, 0.82)][terrain_region])
 	var canopy = [Vector3(0.95, 1.02, 0.94), Vector3(0.89, 0.96, 0.89), Vector3(1.03, 0.96, 0.81), Vector3(0.87, 0.83, 0.7)][sim.s.turn % 4]
 	for mat in tree_materials: mat.set_shader_parameter("seasonal_tint", canopy)
 	water_material.set_shader_parameter("reach_pollution", Vector3(sim.s.water[0], sim.s.water[1], sim.s.water[2]) / 50.0)
@@ -407,13 +418,16 @@ func advance_frame(dt: float, alpha: float):
 		var next = Sim.F.journey_point(j, t + 0.12)
 		var party = parties[j.id]
 		party.position = V.v3(at, 0.06)
-		for bridge in [-3.5, 4.8]:
+		for bridge in V.bridge_levels(map_id):
 			if absf(at.y - bridge) < 0.29 and absf(at.x - V.river(bridge)) < V.breadth(bridge) + 1.8: party.position.y = maxf(0.53, party.position.y)
 		if next.distance_squared_to(at) > 1e-06: party.rotation.y = atan2(next.x - at.x, next.y - at.y)
 		if j.kind == "survey":
 			for n in party.get_child_count(): party.get_child(n).pose(t * 6.5 + n, true, false)
 	for i in people.size():
 		var w = sim.s.workers[i]
+		var tile = sim.s.frontier.home if w.job == "" else sim.job_tile(w.job)
+		people[i].visible = has_tile(tile) and w.travel <= w.get("local_travel", w.duration)
+		if not people[i].visible: continue
 		var p = sim.worker_point(i, alpha)
 		var walk = w.travel > 0
 		var step = t * (7.0 if walk else 2.4) + i
@@ -421,7 +435,7 @@ func advance_frame(dt: float, alpha: float):
 			var drift = 0.23 if w.job != "" else 0.11
 			p += Vector2(cos(step * 0.35), sin(step * 0.35)) * drift
 		var ground = V.ground(p.x, p.y)
-		for z in [-3.5, 4.8]:
+		for z in V.bridge_levels(map_id):
 			if absf(p.y - z) < 0.29 and absf(p.x - V.river(z)) < V.breadth(z) + 1.8: ground = maxf(0.515, ground)
 		var node = people[i]
 		node.position = Vector3(p.x, ground + absf(sin(step)) * (0.06 if walk else 0.014), p.y)
@@ -438,11 +452,10 @@ func pick(screen_pos: Vector2) -> int:
 	for k in 5:
 		pos = origin + dir * ((y - origin.y) / dir.y)
 		y = V.ground(pos.x, pos.z)
-	var id = V.cell_at(Vector2(pos.x, pos.z))
-	return id if V.is_visible(sim.s, id) else -1
+	return V.map_pick(sim.s, map_id, Vector2(pos.x, pos.z))
 
 func focus(id: int):
-	if not V.is_visible(sim.s, id): return
+	if not has_tile(id): return
 	destination = V.center(id)
 	target_zoom = clampf(target_zoom, 12.0, 18.0)
 
@@ -462,6 +475,9 @@ func set_menu(value: bool):
 	selected = -1
 	risk = ""
 	build_tool = ""
-	destination = Vector2(0.3, 0.4) if value else Vector2(-1.4, 0)
+	destination = V.bounds(map_id).get_center() if map_id != 0 else (Vector2(0.3, 0.4) if value else Vector2(-1.4, 0))
+	camera_point = destination
 	target_zoom = 15.2 if value else 19.5
+	zoom = target_zoom
+	_update_camera()
 	refresh(true)

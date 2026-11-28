@@ -51,6 +51,10 @@ static func first_tile(zone: int) -> int:
 static func territory(id: int) -> int:
 	return 0 if id < VALLEY_CELLS else 1 + floori(float(id - VALLEY_CELLS) / TERRITORY_CELLS)
 
+static func is_relay(id: int) -> bool:
+	var zone = territory(id)
+	return zone > 0 and id == LANDMARKS[zone]
+
 static func sector(id: int) -> int:
 	if id >= VALLEY_CELLS: return territory(id)
 	if id < 72: return 0
@@ -67,14 +71,28 @@ static func is_visible(s: Dictionary, id: int) -> bool:
 static func is_open(s: Dictionary, id: int) -> bool:
 	return is_visible(s, id) and sector(id) in s.districts
 
-static func bounds(s: Dictionary) -> Rect2:
-	var area = BASE_BOUNDS
-	for zone in s.frontier.survey:
-		var first = center(first_tile(zone))
-		var last = center(first_tile(zone) + TERRITORY_CELLS - 1)
-		var padding = Vector2(1.4, R)
-		area = area.merge(Rect2(first - padding, last - first + 2 * padding))
-	return area
+# Tile numbers and survey coordinates remain stable across V1.22 saves.
+# Ownership, neighbors, picking and camera bounds are scoped to one board.
+static func bounds(zone: int) -> Rect2:
+	if zone == 0: return BASE_BOUNDS
+	var start = center(first_tile(zone)) - Vector2(WIDTH, STEP)
+	var end = center(first_tile(zone) + TERRITORY_CELLS - 1) + Vector2(WIDTH, STEP)
+	return Rect2(start, end - start)
+
+static func map_tiles(zone: int) -> Array:
+	if zone == 0: return range(VALLEY_CELLS)
+	return range(first_tile(zone), first_tile(zone) + TERRITORY_CELLS)
+
+static func on_map(s: Dictionary, zone: int, tile: int) -> bool:
+	return is_visible(s, tile) and territory(tile) == zone
+
+static func map_pick(s: Dictionary, zone: int, p: Vector2) -> int:
+	var tile = cell_at(p)
+	return tile if on_map(s, zone, tile) else -1
+
+static func bridge_levels(zone: int) -> Array:
+	if zone == 0: return [-3.5, 4.8]
+	return [] if zone == 2 else [bounds(zone).get_center().y]
 
 static func river(z: float) -> float:
 	return 0.36 * z + 1.18 * sin(z * 0.42 + 0.6) - 0.15
@@ -96,9 +114,13 @@ static func ground(x: float, z: float) -> float:
 static func v3(p: Vector2, lift: float = 0.0) -> Vector3:
 	return Vector3(p.x, ground(p.x, p.y) + lift, p.y)
 
-static func crossing(a: Vector2, b: Vector2) -> Array:
+static func crossing(a: Vector2, b: Vector2, zone: int = 0) -> Array:
 	if (a.x - river(a.y)) * (b.x - river(b.y)) >= 0: return [a, b]
-	var z = -3.5 if absf(a.y + 3.5) + absf(b.y + 3.5) < absf(a.y - 4.8) + absf(b.y - 4.8) else 4.8
+	var levels = bridge_levels(zone)
+	if levels.is_empty(): return [a, b]
+	var z = levels[0]
+	for candidate in levels:
+		if absf(a.y - candidate) + absf(b.y - candidate) < absf(a.y - z) + absf(b.y - z): z = candidate
 	var direction = signf(a.x - river(a.y))
 	var half = breadth(z) + 1.75
 	return [a, Vector2(river(z) + half * direction, z), Vector2(river(z) - half * direction, z), b]
@@ -112,12 +134,14 @@ static func nb(id: int, d: int) -> int:
 	var row = pos.y
 	var shift = posmod(row, 2)
 	var delta = [Vector2i(1, 0), Vector2i(shift, 1), Vector2i(shift - 1, 1), Vector2i(-1, 0), Vector2i(shift - 1, -1), Vector2i(shift, -1)][posmod(d, 6)]
-	return id_at(pos.x + delta.x, row + delta.y)
+	var neighbor = id_at(pos.x + delta.x, row + delta.y)
+	return neighbor if neighbor >= 0 and territory(id) == territory(neighbor) else -1
 
 static func edge_key(a: int, b: int) -> String:
 	return "%d-%d" % [mini(a, b), maxi(a, b)]
 
 static func distance(a: int, b: int) -> int:
+	if territory(a) != territory(b): return 10000
 	var ga = grid(a)
 	var gb = grid(b)
 	var ra = ga.y

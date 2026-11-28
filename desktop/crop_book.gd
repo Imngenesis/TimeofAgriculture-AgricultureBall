@@ -90,11 +90,20 @@ static func site_biome(s: Dictionary, id: int) -> int:
 	var zone = V.territory(id)
 	return s.frontier.region if zone == 0 else V.BIOMES[zone]
 
+static func habitat(crop: String) -> String:
+	match crop:
+		"稻": return "长江湿地、滨海河口、南汊淡水湿地"
+		"粟": return "萨赫勒雨养地、北境旱塬"
+		"薯": return "安第斯高地、东岭冷凉高地"
+	return "各地农田"
+
 static func planting_reason(s: Dictionary, id: int, crop: String) -> String:
 	if not s.frontier.lines.has(crop): return "尚未发现%s，请先取得种源" % title(crop)
-	var zone = V.territory(id)
-	if zone > 0 and NATIVE_TERRITORY.get(crop, zone) != zone:
-		return "%s在探险新区仅适合种在%s" % [title(crop), V.TERRITORIES[NATIVE_TERRITORY[crop]]]
+	if NATIVE_TERRITORY.has(crop):
+		var required = V.BIOMES[NATIVE_TERRITORY[crop]]
+		var local = site_biome(s, id)
+		if local != required and not (crop == "稻" and local == 4):
+			return "%s仅适栽于%s" % [title(crop), habitat(crop)]
 	return ""
 
 static func field_species(s: Dictionary, id: int) -> String:

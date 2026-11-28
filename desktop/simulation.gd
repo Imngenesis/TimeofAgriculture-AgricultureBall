@@ -44,7 +44,7 @@ const LAND = ["河岸低地", "台地", "高地"]
 const HOME = 28
 const WILD = [19, 42, 60]
 const EXPEDITION_SITES = [{}, {220: "wild", 212: "wood", 231: "stone"}, {282: "wild", 280: "wood", 303: "stone"}, {364: "wild", 352: "wood", 361: "stone"}]
-const SAVE_VERSION = 10
+const SAVE_VERSION = 11
 const CRISIS = {
 	"flood": ["夏汛来袭", "夏汛已至，上游水尺一夜涨了三格。本季末，河水将从未封住的进水口漫上低田。", 
 		"抢修田堤", "本季堤坝施工速度翻倍。选一块低田，沿来水方向落堤。", 
@@ -87,7 +87,7 @@ func reset(difficulty: int = 1, region: int = 0):
 	for id in V.TOTAL_CELLS:
 		cells.append(new_cell(id))
 	cells[camp].kind = "camp"
-	s = {"version": SAVE_VERSION, "birth_progress": 0, "research_record": Study.Curriculum.new_record(), "streets": {}, "lesson_step": 0, "lesson_hidden": false, "turn": 0, "clock": 0, "time": 0, "era": 0, "age": 0, "food": profile.food, "seed": 0, 
+	s = {"version": SAVE_VERSION, "active_map": 0, "birth_progress": 0, "research_record": Study.Curriculum.new_record(), "streets": {}, "lesson_step": 0, "lesson_hidden": false, "turn": 0, "clock": 0, "time": 0, "era": 0, "age": 0, "food": profile.food, "seed": 0,
 		"difficulty": difficulty, "wood": profile.wood, "stone": profile.stone, "budget": 1, "efficiency": 100, "districts": [0], "history": [], 
 		"pop": 10, "science": 0, "tech": [], "study": "", "study_time": 0, "cells": cells, "edges": {}, 
 		"workers": [], "water": [0, 0, 0], "full": 0, "empty": 0, "pending": "", "policy": {}, 
@@ -198,6 +198,15 @@ func restore(state: Dictionary):
 		for zone in s.frontier.survey:
 			E.open_district(s, zone)
 			reveal_territory(zone)
+		s.version = 10
+	if s.version == 10:
+		Roads.separate_legacy_roads(s)
+		for w in s.workers:
+			if w.travel > 0 and V.territory(V.cell_at(w.from)) != V.territory(V.cell_at(w.to)):
+				w.path = [w.to, w.to]
+				w.local_travel = 1
+				w.length = 0.0
+		s.active_map = 0
 		s.version = SAVE_VERSION
 	s.weather.erase("next")
 	Roads.rebuild(s)
@@ -293,6 +302,7 @@ func location_name(id: int) -> String:
 			return crop + ("梯田" if c.terrace else ("轮作田" if c.rotation else "田"))
 	if BUILD.has(c.kind): return BUILD[c.kind][0]
 	if E.DEPOTS.has(c.kind): return E.DEPOTS[c.kind]
+	if V.is_relay(id): return "远地驿站"
 	return LAND[V.tier(id)]
 
 func research_requirements(id: String) -> Array:
@@ -470,6 +480,7 @@ func build_reason(kind: String, id: int, d: int = 0) -> String:
 	if V.tier(id) < 0: return "河道内不能施工"
 	var c = s.cells[id]
 	if c.flood: return "待洪水退去再施工"
+	if V.is_relay(id) and c.kind == "" and c.project == "" and kind != "levee": return "这是远地驿站，请在附近地块选址，再从驿站铺路接入"
 	if kind in ["agcollege", "university"]:
 		if c.kind != "academy" or c.project != "": return "请在已落成、空闲的农专校址启动工程"
 		if c.condition < Town.WORKING_CONDITION: return "请先检修校舍"
@@ -659,6 +670,9 @@ func job_point(job: String, i: int) -> Vector2:
 func worker_point(i: int, alpha: float = 0.0) -> Vector2:
 	var w = s.workers[i]
 	var ratio = clampf(1.0 - (float(w.travel) - alpha) / float(w.duration), 0.0, 1.0)
+	if w.has("local_travel"):
+		if w.travel > w.local_travel: return w.from
+		ratio = clampf(1.0 - (float(w.travel) - alpha) / w.local_travel, 0.0, 1.0)
 	var left = ratio * w.length
 	for j in w.path.size() - 1:
 		var a: Vector2 = w.path[j]
@@ -671,18 +685,26 @@ func worker_point(i: int, alpha: float = 0.0) -> Vector2:
 func dispatch(i: int, job: String):
 	var w = s.workers[i]
 	var origin = worker_point(i)
+	var origin_id = V.cell_at(origin)
+	var from_zone = V.territory(origin_id) if origin_id >= 0 else 0
+	var to_zone = V.territory(job_tile(job)) if job != "" else 0
+	w.erase("local_travel")
 	w.job = job
 	w.from = origin
 	w.to = job_point(job, i)
-	w.path = V.crossing(origin, w.to)
-	var start = V.cell_at(origin)
+	var arrival = origin if from_zone == to_zone else V.center(s.frontier.home if to_zone == 0 else V.LANDMARKS[to_zone])
+	w.path = V.crossing(arrival, w.to, to_zone)
+	var start = V.cell_at(arrival)
 	var end = V.cell_at(w.to)
 	if start >= 0 and end >= 0 and start != end and s.cells[start].connected and s.cells[end].connected:
 		var trail = Roads.path(s, start, end, true)
-		if not trail.is_empty(): w.path = [origin] + Array(Roads.points(trail)) + [w.to]
+		if not trail.is_empty(): w.path = [arrival] + Array(Roads.points(trail)) + [w.to]
 	w.length = 0.0
 	for j in w.path.size() - 1: w.length += w.path[j].distance_to(w.path[j + 1])
 	w.duration = maxi(1, ceili(w.length / 1.8))
+	if from_zone != to_zone:
+		w.local_travel = w.duration
+		w.duration += F.OVERLAND[from_zone] + F.OVERLAND[to_zone]
 	w.travel = w.duration
 
 func transfer(source: String, target: String) -> String:
@@ -756,7 +778,7 @@ func release_job(job: String):
 func field_action(id: int, kind: String) -> String:
 	if id < 0 or id >= s.cells.size() or s.cells[id].kind != "farm": return "请选择一块农田"
 	var c = s.cells[id]
-	if not c.connected: return "请先把这块田接入农专道路"
+	if not c.connected: return "请先把这块田接入当地驿站" if V.territory(id) > 0 else "请先把这块田接入农专道路"
 	if not Town.working(c): return "田块正在施工、受淹或待检修"
 	match kind:
 		"fertilized":
