@@ -16,12 +16,12 @@ static func _land_color(x: float, z: float) -> Color:
 	var bank = Color("#a39670").lerp(Color("#807d60"), 0.4 + 0.4 * cos(z * 0.97))
 	return bank.lerp(c, smoothstep(0.12, 1.7, distance))
 
-static func terrain(zone: int):
+static func terrain(zone: int, mobile: bool = false):
 	var mesh = G.new()
-	var step = 0.62
+	var step = 0.93 if mobile else 0.62
 	var middle = V.bounds(zone).get_center()
-	var cols = 187
-	var rows = 169
+	var cols = 125 if mobile else 187
+	var rows = 113 if mobile else 169
 	var pts = PackedVector3Array()
 	var norms = PackedVector3Array()
 	var shades = PackedColorArray()
@@ -66,12 +66,12 @@ static func tuft(g, p: Vector3, h: float, col: Color, rng: RandomNumberGenerator
 		if heads and i < 3:
 			g.beam(tip, tip + bend * 0.33 + Vector3.UP * h * 0.1, h * 0.047, h * 0.016, Color("#bb9c5a"), 4)
 
-static func backdrop(woods: Array, zone: int):
+static func backdrop(woods: Array, zone: int, mobile: bool = false):
 	var g = G.new()
 	var rng = RandomNumberGenerator.new()
 	rng.seed = 70173 + 4703 * zone
 	var middle = V.bounds(zone).get_center()
-	for i in 4200:
+	for i in (2300 if mobile else 4200):
 		var p = middle + Vector2(rng.randf_range(-38, 38), rng.randf_range(-35, 35))
 		var bank = absf(p.x - V.river(p.y)) - V.breadth(p.y)
 		if bank < -0.2: continue
@@ -81,7 +81,7 @@ static func backdrop(woods: Array, zone: int):
 			if dist < 1.1 and bank > 0.6: continue
 		var h = rng.randf_range(0.14, 0.38) * (1.25 if bank < 0.6 else 1.0)
 		tuft(g, V.v3(p), h, Color("#899058") if bank > 0.6 else Color("#7f8250"), rng, bank < 0.7)
-	for i in 540:
+	for i in (360 if mobile else 540):
 		var p = middle + Vector2(rng.randf_range(-38, 38), rng.randf_range(-36, 36))
 		var id = V.cell_at(p)
 		var bank = absf(p.x - V.river(p.y)) - V.breadth(p.y)

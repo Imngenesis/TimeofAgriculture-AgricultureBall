@@ -97,7 +97,7 @@ static func topic_links(h, pane, keys: Array, show_status: bool):
 		links.add_child(link)
 
 static func experts_sheet(h, overlay):
-	var card = U.panel(overlay, 0.5, 0.5, 0.5, 0.5, Rect2i(-321, -224, 321, 224))
+	var card = U.panel(overlay, 0.5, 0, 0.5, 1, Rect2i(-321, 8, 321, -8)) if h.game.mobile else U.panel(overlay, 0.5, 0.5, 0.5, 0.5, Rect2i(-321, -224, 321, 224))
 	var page = U.box(true, 10);U.inset(card, 20).add_child(page)
 	page.add_child(h.title_label("到访的农学家", 27))
 	page.add_child(U.label("每回合基础概率 5%。每累计 1 个对应作物的农户回合，下回合概率增加 0.5 个百分点。", 15, U.TEXT, true))

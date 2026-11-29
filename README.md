@@ -20,6 +20,7 @@
 
 - Windows 压缩包完整解压后，双击「百谷长青.exe」。
 - Web 压缩包完整解压后，在安装 Python 3 的电脑上双击「启动网页版.cmd」，使用支持 WebGL 2 的浏览器。
+- 手机可从 [GitHub Pages](https://imngenesis.github.io/TimeofAgriculture-AgricultureBall/) 横屏游玩。轻点选地，单指拖地图，双指缩放。建造和铺路时先点位置，再按确认。
 - Windows 发展进度保存在 `%APPDATA%\RiceByTheRiver\v1.22.5`。从 V1.22.1 或 V1.22 继续时会迁移已勘探区域、地块和库存。新版会记住最后停留的地图。网页存档按浏览器和网址保存。
 - 源码用 Godot 4.7.2 标准版打开 `desktop/project.godot`，按 F5 运行。安装同版本导出模板后，可用 `build-windows.ps1` 和 `build-web.ps1` 导出。
 

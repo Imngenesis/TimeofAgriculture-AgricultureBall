@@ -61,6 +61,7 @@ func call_action(cmd: String, arg = null):
 
 func btn(title: String, cmd: String, arg = null, primary: bool = false) -> Button:
 	var b = U.button(title, call_action.bind(cmd, arg), primary)
+	if game.mobile: b.custom_minimum_size.y = 42
 	b.set_meta("command", cmd)
 	b.set_meta("arg", arg)
 	return b
@@ -102,10 +103,10 @@ func menu(has_save: bool):
 	stage.add_child(shade);shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var stack = U.box(true, 11)
 	stage.add_child(stack)
-	U.rect(stack, 0, 0.5, 0, 0.5, Rect2i(79, -226, 478, 221))
+	U.rect(stack, 0, 0.5, 0, 0.5, Rect2i(25, -171, 500, 169) if game.mobile else Rect2i(79, -226, 478, 221))
 	var loc = U.box(false, 10);stack.add_child(loc)
 	loc.add_child(U.icon("seal", 35));loc.add_child(U.label("六方水土  /  四时代农业发展", 16, U.GOLD))
-	stack.add_child(title_label("百谷长青", 72, U.TEXT))
+	stack.add_child(title_label("百谷长青", 46 if game.mobile else 72, U.TEXT))
 	stack.add_child(U.label("在河谷落脚，带十名居民从采集走到中国农业大学落成。", 18, U.DIM))
 	stack.add_child(U.rule())
 	var controls = U.box(true, 9);stack.add_child(controls)
@@ -117,17 +118,18 @@ func menu(has_save: bool):
 	practice.custom_minimum_size = Vector2(209, 44)
 	practice.tooltip_text = "长江中下游 · 丰年 · 从采集到首收"
 	controls.add_child(practice)
-	var settings = btn("游戏设置", "settings");settings.custom_minimum_size = Vector2(209, 38);controls.add_child(settings)
+	var settings = btn("游戏设置", "settings");settings.custom_minimum_size = Vector2(209, 44 if game.mobile else 38);controls.add_child(settings)
 	if not OS.has_feature("web"):
 		var leave = btn("退出游戏", "quit");leave.custom_minimum_size = Vector2(209, 38);controls.add_child(leave)
 	var signature = U.label("百谷长青  ·  V%s" % ProjectSettings.get_setting("application/config/version"), 13, U.DIM)
-	stage.add_child(signature);U.rect(signature, 0, 1, 0, 1, Rect2i(80, -53, 412, -30))
+	stage.add_child(signature);U.rect(signature, 0, 1, 0, 1, Rect2i(25, -27, 412, -9) if game.mobile else Rect2i(80, -53, 412, -30))
 	var river = U.box(false, 7)
 	stage.add_child(river);U.rect(river, 1, 1, 1, 1, Rect2i(-190, -56, -30, -28))
 	river.add_child(U.icon("compass", 27, U.TEXT));river.add_child(U.label("六地农耕图志", 14, U.TEXT))
 
 func game_view():
 	mode = "game"
+	if game.mobile: goals_collapsed = true
 	debug_log.clear()
 	atlas_crop = S.F.START[sim.s.frontier.region]
 	tech_key = sim.s.study if sim.s.study != "" else ["seed", "dike", "terrace", "machine"][sim.s.era]
@@ -142,54 +144,69 @@ func game_view():
 	pins.game = game;pins.face = theme.default_font;pins.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	stage.add_child(pins);pins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var top = U.panel(stage, 0, 0, 1, 0, Rect2i(0, 0, 0, 64), Color(0.08, 0.12, 0.1, 0.96))
-	var strip = U.box(false, 6);U.inset(top, 8).add_child(strip)
-	strip.add_child(U.icon("seal", 35))
+	refs.top = top
+	var strip = U.box(false, 4 if game.mobile else 6);U.inset(top, 6 if game.mobile else 8).add_child(strip)
+	if not game.mobile: strip.add_child(U.icon("seal", 35))
 	var age = U.box(true, 0);strip.add_child(age)
 	refs.era = U.label("", 13, U.GOLD);age.add_child(refs.era)
-	refs.date = title_label("", 21);age.add_child(refs.date)
+	refs.date = title_label("", 17 if game.mobile else 21);age.add_child(refs.date)
 	strip.add_child(U.rule())
 	for item in [["food", "grain", "口粮 / 季需"], ["seed", "seed", "种粮"], ["materials", "materials", "木料 / 石料"], ["crew", "crew", "人口 / 闲置"], ["science", "study", "科技 / 待领"]]:
 		var chip = btn("", "resource", item[0])
-		chip.custom_minimum_size = Vector2(92 if item[0] != "seed" else 70, 45)
+		chip.custom_minimum_size = Vector2((70 if item[0] != "seed" else 50) if game.mobile else (92 if item[0] != "seed" else 70), 45)
 		chip.tooltip_text = {"food": "查看本季口粮预算", "seed": "打开种仓与种圃", "materials": "查看各地现货与在途物资", "crew": "查看人员去向与停工原因", "science": "查看作物分支与农专札记"}[item[0]]
 		strip.add_child(chip)
 		var item_box = U.box(false, 4);chip.add_child(item_box);U.rect(item_box, 0, 0, 1, 1, Rect2i(4, 2, -3, -2));item_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		item_box.add_child(U.icon(item[1], 20))
+		if not game.mobile: item_box.add_child(U.icon(item[1], 20))
 		var col = U.box(true, 0);col.mouse_filter = Control.MOUSE_FILTER_IGNORE;item_box.add_child(col)
-		col.add_child(U.label(item[2], 12, U.DIM))
+		col.add_child(U.label(item[2].replace(" / ", "/") if game.mobile else item[2], 12, U.DIM))
 		refs[item[0]] = U.label("", 18, U.TEXT);col.add_child(refs[item[0]])
 	strip.add_child(U.space())
 	var forecast = btn("", "forecast")
-	forecast.custom_minimum_size = Vector2(192, 44)
+	forecast.custom_minimum_size = Vector2(98 if game.mobile else 192, 44)
 	forecast.tooltip_text = "查看本季天气与近期灾情"
 	forecast.flat = true
 	strip.add_child(forecast)
 	var dial = preload("res://dial.gd").new()
 	forecast.add_child(dial);dial.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	U.rect(dial, 0, 0.5, 0, 0.5, Rect2i(4, -23, 50, 23))
+	U.rect(dial, 0, 0.5, 0, 0.5, Rect2i(4, -17, 38, 17) if game.mobile else Rect2i(4, -23, 50, 23))
 	refs.dial = dial
 	var face = U.label("本季农情", 11, U.GOLD)
-	forecast.add_child(face);U.rect(face, 0, 0, 1, 0, Rect2i(55, 1, -4, 19))
+	forecast.add_child(face);U.rect(face, 0, 0, 1, 0, Rect2i(40 if game.mobile else 55, 1, -4, 19))
 	refs.forecast = U.label("", 14, U.TEXT)
-	forecast.add_child(refs.forecast);U.rect(refs.forecast, 0, 0, 1, 1, Rect2i(55, 16, -4, 0))
+	forecast.add_child(refs.forecast);U.rect(refs.forecast, 0, 0, 1, 1, Rect2i(40 if game.mobile else 55, 16, -4, 0))
 	strip.add_child(U.space())
-	var chron = U.box(true, 1);strip.add_child(chron)
-	refs.clock = U.label("", 13, U.DIM);chron.add_child(refs.clock)
+	var chron = U.box(true, 1)
+	if game.mobile: age.add_child(chron)
+	else: strip.add_child(chron)
+	refs.clock = U.label("", 11 if game.mobile else 13, U.DIM);chron.add_child(refs.clock)
 	var timebar = ProgressBar.new()
-	timebar.show_percentage = false;timebar.max_value = S.SEASON_TIME;timebar.custom_minimum_size = Vector2(106, 5)
+	timebar.show_percentage = false;timebar.max_value = S.SEASON_TIME;timebar.custom_minimum_size = Vector2(62 if game.mobile else 106, 5)
 	timebar.add_theme_stylebox_override("background", U.style(U.BG))
 	timebar.add_theme_stylebox_override("fill", U.style(U.GOLD))
 	chron.add_child(timebar);refs.timebar = timebar
+	timebar.visible = not game.mobile
 	for entry in [["pause", "Ⅱ", "pause", null], ["one", "1×", "speed", 1], ["two", "2×", "speed", 2], ["four", "4×", "speed", 4], ["pausemenu", "菜单", "pausemenu", null]]:
 		var b = btn(entry[1], entry[2], entry[3])
-		b.custom_minimum_size = Vector2(39, 32);b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.custom_minimum_size = Vector2(42, 43) if game.mobile else Vector2(39, 32);b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		b.tooltip_text = "空格 · 暂停或继续" if entry[0] == "pause" else entry[1]
 		strip.add_child(b);refs[entry[0]] = b
-	var mission = U.panel(stage, 0, 0, 0, 0, Rect2i(18, 82, 270, 84))
-	var m = U.box(true, 6);U.inset(mission, 13).add_child(m)
+	var mission = U.panel(stage, 0, 0, 0, 0, Rect2i(8, 70, 262, 72) if game.mobile else Rect2i(18, 82, 270, 84))
+	refs.mission = mission
+	var m = U.box(true, 6)
+	U.inset(mission, 8 if game.mobile else 13).add_child(m)
 	var chapter_row = U.box(false, 4);m.add_child(chapter_row)
 	refs.chapter = U.label("", 13, U.GOLD);chapter_row.add_child(refs.chapter);chapter_row.add_child(U.space())
-	refs.fold = btn("收起", "fold_goals");refs.fold.custom_minimum_size = Vector2(40, 26);chapter_row.add_child(refs.fold)
+	refs.fold = btn("收起", "fold_goals");refs.fold.custom_minimum_size = Vector2(48, 40) if game.mobile else Vector2(40, 26);chapter_row.add_child(refs.fold)
+	if game.mobile:
+		var steps = ScrollContainer.new()
+		steps.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		steps.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		m.add_child(steps)
+		refs.mission_scroll = steps
+		m = U.box(true, 5)
+		m.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		steps.add_child(m)
 	refs.ch_name = title_label("", 23);m.add_child(refs.ch_name);m.add_child(U.rule())
 	refs.goals = U.label("", 15, U.TEXT, true);m.add_child(refs.goals)
 	refs.tip = U.label("", 13, U.DIM, true);m.add_child(refs.tip)
@@ -198,43 +215,65 @@ func game_view():
 	refs.develop = btn("查看晋阶条件", "panel", "era");m.add_child(refs.develop)
 	refs.water_stock = btn("", "inventory");m.add_child(refs.water_stock)
 	refs.vacancies = btn("缺工岗位", "staff_alert");m.add_child(refs.vacancies)
-	var tool_panel = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-381, -69, 381, -13))
+	var tool_panel = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-381, -62, 381, -6) if game.mobile else Rect2i(-381, -69, 381, -13))
+	refs.toolbar = tool_panel
 	var tool_row = U.box(false, 5);U.inset(tool_panel, 6).add_child(tool_row)
 	for item in [["build", "build", "建设"], ["study", "study", "农学"], ["crew", "crew", "调度"], ["economy", "balance", "收支"], ["frontier", "seed", "农庄"], ["risk", "risk", "灾情"], ["log", "log", "农事簿"]]:
 		var b = btn("       " + item[2], "panel", item[0])
 		b.tooltip_text = {"build": "建设与逐段铺路（B）", "study": "农学科技树（T）", "crew": "人力调配、编入农户与停工原因", "economy": "仓储、材料与各季收支", "frontier": "种圃、探险、牧场、运输和农学家", "risk": "灾情与地图覆盖", "log": "近期农事记录"}[item[0]]
-		b.custom_minimum_size = Vector2(100, 36);b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(85, 44) if game.mobile else Vector2(100, 36);b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var glyph = U.icon(item[1], 22);b.add_child(glyph)
 		U.rect(glyph, 0, 0.5, 0, 0.5, Rect2i(10, -11, 32, 11))
 		tool_row.add_child(b);toolbar_buttons[item[0]] = b
-	var roadbar = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-318, -171, 318, -118));refs.roadbar = roadbar
+	var roadbar = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-295, -127, 295, -69) if game.mobile else Rect2i(-318, -171, 318, -118));refs.roadbar = roadbar
 	var streetrow = U.box(false, 8);U.inset(roadbar, 8).add_child(streetrow)
 	refs.roadinfo = U.label("", 14, U.GOLD, true);refs.roadinfo.size_flags_horizontal = Control.SIZE_EXPAND_FILL;streetrow.add_child(refs.roadinfo)
 	refs.roadmode = btn("改为拆路", "street_mode");streetrow.add_child(refs.roadmode)
 	refs.roadpay = btn("确认铺路", "street_confirm", null, true);streetrow.add_child(refs.roadpay)
 	streetrow.add_child(btn("结束", "street_end"))
-	var message = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-312, -113, 312, -80), Color(0.09, 0.13, 0.11, 0.91))
+	if game.mobile:
+		var placement = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-295, -127, 295, -69))
+		refs.placement = placement
+		var options = U.box(false, 7);U.inset(placement, 7).add_child(options)
+		var cost = U.label("", 15, U.GOLD, true);cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		options.add_child(cost);refs.build_cost = cost
+		refs.build_rotate = btn("换堤边", "build_rotate");options.add_child(refs.build_rotate)
+		refs.build_confirm = btn("确认建设", "build_preview_confirm", null, true);options.add_child(refs.build_confirm)
+		options.add_child(btn("取消", "build_cancel"))
+	var message = U.panel(stage, 0.5, 1, 0.5, 1, Rect2i(-251, -110, 251, -72) if game.mobile else Rect2i(-312, -113, 312, -80), Color(0.09, 0.13, 0.11, 0.91))
 	message.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ml = U.label("", 14, U.TEXT);ml.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	message.add_child(ml);refs.message = ml;refs.msgbox = message
-	var remote = U.panel(stage, 0.5, 0, 0.5, 0, Rect2i(-201, 76, 201, 119), Color(0.07, 0.15, 0.15, 0.95))
+	var remote = U.panel(stage, 0.5, 0, 0.5, 0, Rect2i(-201, 69, 201, 106) if game.mobile else Rect2i(-201, 76, 201, 119), Color(0.07, 0.15, 0.15, 0.95))
 	refs.remote = remote
 	var route = U.box(false, 8); U.inset(remote, 7).add_child(route)
 	route.add_child(U.icon("compass", 24)); refs.remote_name = U.label("", 15, U.GOLD); route.add_child(refs.remote_name)
 	route.add_child(U.space()); refs.local_stock = U.label("", 13, U.TEXT); route.add_child(refs.local_stock)
-	var guide = U.box(false, 5);stage.add_child(guide);U.rect(guide, 0, 1, 0, 1, Rect2i(19, -50, 260, -22))
-	guide.add_child(U.icon("compass", 24));guide.add_child(U.label("中键平移  ·  滚轮缩放", 13, U.TEXT))
+	var guide = U.box(false, 5);stage.add_child(guide)
+	U.rect(guide, 0, 1, 0, 1, Rect2i(12, -99, 300, -72) if game.mobile else Rect2i(19, -50, 260, -22))
+	refs.gesture_hint = guide
+	guide.add_child(U.icon("compass", 24))
+	guide.add_child(U.label("拖动地图 · 双指缩放" if game.mobile else "中键平移  ·  滚轮缩放", 13, U.TEXT))
 	var map = preload("res://valley_chart.gd").new()
-	map.game = game;stage.add_child(map);U.rect(map, 1, 1, 1, 1, Rect2i(-171, -119, -18, -13));refs.map = map
-	var map_nav = U.box(false, 5);stage.add_child(map_nav);U.rect(map_nav, 1, 1, 1, 1, Rect2i(-171, -156, -18, -123))
+	map.game = game;stage.add_child(map);U.rect(map, 1, 1, 1, 1, Rect2i(-144, -160, -9, -70) if game.mobile else Rect2i(-171, -119, -18, -13));refs.map = map
+	var map_nav = U.box(false, 5);stage.add_child(map_nav);U.rect(map_nav, 1, 1, 1, 1, Rect2i(-164, -209, -9, -165) if game.mobile else Rect2i(-171, -156, -18, -123))
+	refs.map_nav = map_nav
 	for button in [btn("主营地", "territory_visit", 0), btn("探险图", "survey_map")]:
 		button.add_theme_font_size_override("font_size", 14)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		map_nav.add_child(button)
-	refs.legend = U.panel(stage, 1, 1, 1, 1, Rect2i(-200, -187, -18, -160))
+	refs.legend = U.panel(stage, 1, 1, 1, 1, Rect2i(-181, -240, -9, -213) if game.mobile else Rect2i(-200, -187, -18, -160))
 	var badge = U.label("", 12, U.GOLD);refs.legend.add_child(badge);badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER;refs.badge = badge
 	update_status()
 	rebuild_details(true)
+
+func blocks_map_touch(point: Vector2) -> bool:
+	for key in ["top", "mission", "toolbar", "roadbar", "placement", "map", "map_nav", "legend", "remote"]:
+		var card = refs.get(key)
+		if is_instance_valid(card) and card.is_visible_in_tree() and card.get_global_rect().has_point(point): return true
+	for card in [side, drawer]:
+		if is_instance_valid(card) and card.is_visible_in_tree() and card.get_global_rect().has_point(point): return true
+	return false
 
 func hint_text() -> String:
 	var s = sim.s
@@ -255,7 +294,7 @@ func hint_text() -> String:
 func update_status():
 	if mode != "game": return
 	var s = sim.s
-	refs.era.text = S.ROMAN[s.era] + "  " + S.ERAS[s.era]
+	refs.era.text = ["原始采集", "早期农耕", "传统农耕", "现代农业"][s.era] if game.mobile else S.ROMAN[s.era] + "  " + S.ERAS[s.era]
 	refs.date.text = sim.date()
 	var ac = sim.academy_id()
 	refs.food.text = "%d / %d" % [s.food, s.pop];refs.seed.text = str(s.seed)
@@ -286,14 +325,14 @@ func update_status():
 	refs.crew.tooltip_text = "总人口（含外派）。营地 %d 人，其中 %d 名农户。营外 %d 人。" % [s.pop, sim.farmer_count(), S.F.people_total(s) - s.pop]
 	refs.science.text = "%d / %d" % [s.science, s.cells[ac].notes if ac >= 0 else 0]
 	refs.food.add_theme_color_override("font_color", U.WARN if s.food < s.pop else U.TEXT)
-	refs.clock.text = "季末还有 %d 秒" % (S.SEASON_TIME - s.clock)
+	refs.clock.text = ("季末 %d 秒" if game.mobile else "季末还有 %d 秒") % (S.SEASON_TIME - s.clock)
 	refs.timebar.value = s.clock
 	refs.dial.season = int(s.turn) % 4;refs.dial.fraction = float(s.clock) / S.SEASON_TIME
 	refs.dial.alarm = s.pending != "" or s.flood_time > 0 or s.sick
 	refs.dial.queue_redraw()
 	refs.forecast.text = s.weather.now
-	if s.flood_time > 0: refs.forecast.text += " · 洪水过境"
-	elif s.weather.threat != "": refs.forecast.text += " · " + s.weather.threat
+	if s.flood_time > 0: refs.forecast.text = "洪水" if game.mobile else refs.forecast.text + " · 洪水过境"
+	elif s.weather.threat != "": refs.forecast.text = s.weather.threat if game.mobile else refs.forecast.text + " · " + s.weather.threat
 	refs.forecast.modulate = U.WARN if s.weather.threat != "" or s.flood_time > 0 else U.TEXT
 	refs.pause.text = "▶" if game.paused else "Ⅱ"
 	for key in ["one", "two", "four"]:
@@ -305,13 +344,20 @@ func update_status():
 	refs.goals.text = "\n".join(lines)
 	refs.fold.text = "展开" if goals_collapsed else "收起"
 	for section in [refs.goals, refs.tip, refs.hint]: section.visible = not goals_collapsed
+	if game.mobile:
+		var mission_height = 58.0 if goals_collapsed else minf(264.0, size.y - 142.0)
+		refs.mission.offset_bottom = 70.0 + mission_height
+		refs.mission_scroll.visible = not goals_collapsed
+		refs.ch_name.visible = not goals_collapsed
+		refs.vacancies.visible = refs.vacancies.visible and not goals_collapsed
+		refs.water_stock.visible = refs.water_stock.visible and not goals_collapsed
 	var ready = sim.advance_reason() == ""
 	refs.develop.text = ("筹建中国农业大学" if s.era == 3 else "已备齐 · 前往晋阶") if ready else ("查看终局条件" if s.era == 3 else "查看晋阶条件")
 	refs.develop.modulate = U.GOLD if ready else Color.WHITE
 	refs.tip.text = hint_text()
 	var teaching = not s.lesson_hidden and s.lesson_step < S.Lesson.STEPS.size()
 	refs.skip_lesson.visible = teaching and not goals_collapsed and not game.practicing
-	refs.develop.visible = not game.practicing
+	refs.develop.visible = not game.practicing and (not game.mobile or not goals_collapsed)
 	refs.hint.text = "查看下一步"
 	if teaching:
 		var step = S.Lesson.STEPS[s.lesson_step]
@@ -324,15 +370,28 @@ func update_status():
 	var place = game.world.build_tool
 	var info = toast if toast_time > 0 else ""
 	refs.roadbar.visible = place == "street"
+	if game.mobile:
+		var show_map = panel_key == "" and game.world.selected < 0 and place == ""
+		refs.map.visible = show_map
+		refs.map_nav.visible = show_map
+		refs.gesture_hint.visible = show_map and info == "" and not game.paused
+		refs.placement.visible = place not in ["", "street"]
 	if place == "street":
 		var end = game.world.road_end if game.world.road_end >= 0 else game.world.hover
 		var plan = S.Roads.removal(s, game.world.road_start, end) if game.world.removing else S.Roads.quote(s, game.world.road_start, end)
 		refs.roadmode.text = "改为铺路" if game.world.removing else "改为拆路"
 		refs.roadpay.text = "确认拆除" if game.world.removing else "确认铺路"
-		refs.roadinfo.text = "点击道路起点，可从农专出发" if game.world.road_start < 0 else ("移动鼠标预览，点击终点铺设" if end < 0 or end == game.world.road_start else ("%d 段新路 · %d 木 · %d 石" % [plan.extra.size(), plan.wood, plan.stone] if plan.reason == "" else plan.reason))
+		refs.roadinfo.text = "点击道路起点，可从农专出发" if game.world.road_start < 0 else (("点终点预览，再确认铺路" if game.mobile else "移动鼠标预览，点击终点铺设") if end < 0 or end == game.world.road_start else ("%d 段新路 · %d 木 · %d 石" % [plan.extra.size(), plan.wood, plan.stone] if plan.reason == "" else plan.reason))
 		if game.world.removing:
 			refs.roadinfo.text = "选择已有道路的两端，确认拆除" if plan.reason != "" else "将拆除 %d 段 · 断开的设施停工" % plan.extra.size()
-		refs.roadpay.disabled = plan.reason != ""
+		refs.roadpay.disabled = plan.reason != "" or (game.mobile and game.world.road_end < 0)
+		info = ""
+	elif place != "" and game.mobile:
+		var target = game.world.hover
+		var reason = sim.build_reason(place, target, game.world.edge_dir) if target >= 0 else "轻点地图选择位置"
+		refs.build_cost.text = S.BUILD[place][0] + " · " + (reason if reason != "" else ("%d 粮 · %s" % [S.BUILD[place][2], E.input_text(place)]))
+		refs.build_rotate.visible = place == "levee"
+		refs.build_confirm.disabled = reason != ""
 		info = ""
 	elif place != "":
 		var target = game.world.hover
@@ -342,12 +401,12 @@ func update_status():
 			if why != "": info = why + "　·　右键取消"
 			elif place == "levee": info = "此边可保护 %d 块低地　·　左键修堤，R 换边" % sim.protected_by(target, game.world.edge_dir).size()
 			else: info = "%s　·　%d 粮 · %s　·　%s" % [V.address(target), S.BUILD[place][2], E.input_text(place), "完工后需接路" if place in S.Roads.WORKS and not s.cells[target].connected else "左键动工"]
-	elif info == "" and game.paused: info = "时间已暂停　·　可继续派工，按空格恢复"
+	elif info == "" and game.paused: info = "时间已暂停" if game.mobile else "时间已暂停　·　可继续派工，按空格恢复"
 	refs.msgbox.visible = info != ""
 	refs.message.text = info
 	refs.message.add_theme_color_override("font_color", U.WARN if toast_issue and info == toast else U.TEXT)
 	refs.badge.text = {"": "", "flood": "橙色  ·  洪水预计可达", "soil": "橙色越深  ·  地力越低", "water": "橙色越深  ·  河水污染越高", "crop": "红色越深  ·  田间压力越高"}.get(game.world.risk, "")
-	refs.legend.visible = refs.badge.text != ""
+	refs.legend.visible = refs.badge.text != "" and (not game.mobile or refs.map.visible)
 	for key in toolbar_buttons: toolbar_buttons[key].modulate = U.GOLD if panel_key == key else Color.WHITE
 
 func notify(value: String, issue: bool = false):
@@ -426,7 +485,7 @@ func rebuild_details(force: bool = false):
 func row_header(where: Control, value: String, cmd: String):
 	var line = U.box(false, 5);where.add_child(line)
 	line.add_child(title_label(value, 22));line.add_child(U.space())
-	var close = btn("×", cmd);close.custom_minimum_size = Vector2(32, 30);line.add_child(close)
+	var close = btn("×", cmd);close.custom_minimum_size = Vector2(48, 42) if game.mobile else Vector2(32, 30);line.add_child(close)
 
 func inspection(id: int) -> String:
 	var s = sim.s
@@ -479,7 +538,7 @@ func make_inspector(id: int):
 	var s = sim.s
 	var c = sim.s.cells[id]
 	var height = 448 if c.kind == "farm" else (310 if c.kind in S.FACILITIES else 220)
-	side = U.panel(stage, 1, 0, 1, 0, Rect2i(-302, 82, -18, 82 + height))
+	side = U.panel(stage, 1, 0, 1, 1, Rect2i(-307, 69, -8, -68)) if game.mobile else U.panel(stage, 1, 0, 1, 0, Rect2i(-302, 82, -18, 82 + height))
 	side.set_meta("tile", id);side.set_meta("job", game.edge_job)
 	var sc = ScrollContainer.new();sc.name = "SiteScroll"
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
@@ -597,14 +656,14 @@ func detail_tab() -> String:
 
 func make_drawer():
 	if panel_key == "study":
-		drawer = U.panel(stage, 0.0, 0.0, 1.0, 1.0, Rect2i(18, 16, -18, -16), U.PANEL)
+		drawer = U.panel(stage, 0.0, 0.0, 1.0, 1.0, Rect2i(6, 6, -6, -6) if game.mobile else Rect2i(18, 16, -18, -16), U.PANEL)
 		research_view = Research.MapView.new()
 		U.inset(drawer, 14).add_child(research_view)
 		research_view.setup(self, requested_topic, requested_crop)
 		requested_topic = "";requested_crop = ""
 		return
 	var w = 728 if panel_key == "frontier" else (632 if panel_key in ["crew", "economy", "transfer"] else 594)
-	drawer = U.panel(stage, 0.5, 0.5, 0.5, 0.5, Rect2i( - w / 2, -245, w / 2, 231), U.PANEL)
+	drawer = U.panel(stage, 0.5, 0.0, 0.5, 1.0, Rect2i(-w / 2, 6, w / 2, -68), U.PANEL) if game.mobile else U.panel(stage, 0.5, 0.5, 0.5, 0.5, Rect2i(-w / 2, -245, w / 2, 231), U.PANEL)
 	drawer.set_meta("section", panel_key)
 	drawer.set_meta("tab", detail_tab())
 	var frame = U.box(true, 8);U.inset(drawer, 15).add_child(frame)
@@ -689,8 +748,16 @@ func dialog(kind: String):
 		SeasonUI.folio(self, modal, key, kind == "guide")
 		return
 	var bounds = Rect2i(-349, -249, 349, 249) if kind == "difficulty" else (Rect2i(-300, -212, 300, 212) if kind == "crisis" else Rect2i(-257, -179, 257, 176))
-	var card = U.panel(modal, 0.5, 0.5, 0.5, 0.5, bounds, Color(0.095, 0.145, 0.115, 0.99))
-	var body = U.box(true, 9);U.inset(card, 22).add_child(body)
+	var card = U.panel(modal, 0.5, 0, 0.5, 1, Rect2i(bounds.position.x, 8, bounds.size.x, -8), Color(0.095, 0.145, 0.115, 0.99)) if game.mobile else U.panel(modal, 0.5, 0.5, 0.5, 0.5, bounds, Color(0.095, 0.145, 0.115, 0.99))
+	var body = U.box(true, 9)
+	var margin = U.inset(card, 16 if game.mobile else 22)
+	if game.mobile:
+		var scroll = ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		margin.add_child(scroll)
+		body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		scroll.add_child(body)
+	else: margin.add_child(body)
 	var s = sim.s
 	match kind:
 		"practice_intro":
@@ -779,7 +846,7 @@ func dialog(kind: String):
 			body.add_child(title_label("游戏设置", 29));body.add_child(U.rule())
 			body.add_child(btn("环境与提示音　·　" + ("开启" if game.audio.enabled else "关闭"), "sound"))
 			body.add_child(btn("显示模式　·　" + ("全屏" if game.fullscreen() else "窗口"), "fullscreen"))
-			body.add_child(U.label("空格暂停　　1 / 2 / 3 调速　　Esc 返回\nB 建设　T 农学　G 道路　J 入门田课\n中键拖拽或 WASD 平移　　滚轮缩放\n左键选址与确认　　右键取消　　R 切换堤边", 15, U.DIM, true))
+			body.add_child(U.label("轻点地块查看，单指拖动地图，双指缩放。\n建设和铺路先点位置，再按确认。列表可上下滑动。" if game.mobile else "空格暂停　　1 / 2 / 3 调速　　Esc 返回\nB 建设　T 农学　G 道路　J 入门田课\n中键拖拽或 WASD 平移　　滚轮缩放\n左键选址与确认　　右键取消　　R 切换堤边", 15, U.DIM, true))
 			body.add_child(btn("返回", "back", null, true))
 		"restart":
 			body.add_child(title_label("从头开辟河谷？", 28))

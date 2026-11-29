@@ -30,11 +30,11 @@ static func illustration(texture: Texture2D, extent: Vector2) -> TextureRect:
 
 static func folio(h, overlay: Control, key: String, inbox: bool):
 	var data = Book.entry(key)
-	var card = U.panel(overlay, 0.5, 0.5, 0.5, 0.5, Rect2i(-416, -214, 416, 214), PAPER)
+	var card = U.panel(overlay, 0, 0, 1, 1, Rect2i(9, 8, -9, -8), PAPER) if h.game.mobile else U.panel(overlay, 0.5, 0.5, 0.5, 0.5, Rect2i(-416, -214, 416, 214), PAPER)
 	var spread = U.box(false, 0);card.add_child(spread)
-	spread.add_child(illustration(art(data), Vector2(298, 418)))
-	var page = U.box(true, 12)
-	var margins = U.inset(spread, 22);margins.size_flags_horizontal = Control.SIZE_EXPAND_FILL;margins.add_child(page)
+	spread.add_child(illustration(art(data), Vector2(207, 0) if h.game.mobile else Vector2(298, 418)))
+	var page = U.box(true, 6 if h.game.mobile else 12)
+	var margins = U.inset(spread, 13 if h.game.mobile else 22);margins.size_flags_horizontal = Control.SIZE_EXPAND_FILL;margins.add_child(page)
 	page.add_child(U.label("百谷长青    /    " + data.category, 14, MUTED))
 	var title = h.title_label(data.name, 28, INK)
 	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART;page.add_child(title)
@@ -46,7 +46,7 @@ static func folio(h, overlay: Control, key: String, inbox: bool):
 	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL;flow.add_child(words)
 	if data.name in Book.Crops.CAU_CULTIVARS: page.add_child(U.label("育种单位　中国农业大学参与选育", 13, MUTED))
 	if key == "era/1" and h.sim.s.research_record.focus == "":
-		page.add_child(U.label("早期农耕已开放农专专精，按 T 打开科技树可选择方向。", 13, MUTED, true))
+		page.add_child(U.label("早期农耕已开放农专专精，在科技树中可选择方向。", 13, MUTED, true))
 	var count = h.sim.s.guide.queue.size()
 	var label = "确认发现" if inbox and key.begins_with("crop/") else ("下一页" if inbox and count > 1 else "返回发展")
 	if inbox:
@@ -97,7 +97,7 @@ static func projects(h, v):
 	var sections = {"种养": ["farm", "pasture", "nursery", "store"], "水土": ["levee", "canal", "terrace", "ditch"], "聚落与院校": ["house", "academy", "agcollege", "engineering", "station", "university"]}
 	var tabs = U.box(false, 5);v.add_child(tabs)
 	for name in ["全部"] + sections.keys(): A.choice(h, tabs, name, "build_category", name, h.build_category == name)
-	v.add_child(h.btn("铺田间道路　·　G", "street_start", -1))
+	v.add_child(h.btn("铺田间道路" if h.game.mobile else "铺田间道路　·　G", "street_start", -1))
 	for group in sections:
 		if h.build_category != "全部" and h.build_category != group: continue
 		v.add_child(U.label(group, 15, U.GOLD))

@@ -24,6 +24,13 @@ var start_region = 0
 var difficulty = 1
 var transfer_target = ""
 var drag = false
+var mobile = false
+var rotation_notice: Control
+var touch_points = {}
+var touch_surface = ""
+var touch_origin = Vector2.ZERO
+var touch_moved = false
+var suppress_touch_mouse = false
 var testing = false
 var save_warning = ""
 var qa_directory = ""
@@ -31,6 +38,12 @@ var user_settings = ConfigFile.new()
 
 func _ready():
 	get_tree().auto_accept_quit = false
+	if OS.has_feature("web"):
+		mobile = bool(JavaScriptBridge.eval("matchMedia('(pointer: coarse)').matches || (navigator.maxTouchPoints > 0 && matchMedia('(any-pointer: coarse)').matches)"))
+	if mobile:
+		get_window().content_scale_size = Vector2i(800, 430)
+		get_viewport().msaa_3d = Viewport.MSAA_DISABLED
+		Engine.max_fps = 40
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--test-output="):
 			testing = true
@@ -39,7 +52,7 @@ func _ready():
 			DirAccess.make_dir_recursive_absolute(saves.folder)
 	if not testing: saves.use_version_folder()
 	add_child(world)
-	world.setup(sim)
+	world.setup(sim, 0, mobile)
 	add_child(audio)
 	audio.setup()
 	if not testing and user_settings.load("user://settings.cfg") == OK:
@@ -49,6 +62,8 @@ func _ready():
 	add_child(layer);layer.add_child(hud)
 	hud.setup(self)
 	hud.action.connect(command)
+	if mobile:
+		add_rotation_notice()
 	show_title()
 	if testing:
 		var driver = load("res://checks/playthrough.gd")
@@ -56,6 +71,38 @@ func _ready():
 			var agent = driver.new()
 			add_child(agent)
 			agent.call_deferred("run", self, qa_directory)
+
+func add_rotation_notice():
+	var layer = CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	var screen = ColorRect.new()
+	screen.color = Color("#102822")
+	screen.theme = Hud.U.theme()
+	layer.add_child(screen)
+	screen.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	rotation_notice = screen
+	var center = CenterContainer.new()
+	screen.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var copy = Hud.U.box(true, 28)
+	center.add_child(copy)
+	var headline = Hud.U.label("横过手机玩《百谷长青》", 40, Hud.U.GOLD, true)
+	headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	headline.custom_minimum_size.x = 540
+	copy.add_child(headline)
+	var instruction = Hud.U.label("横屏后可拖动地图、双指缩放。", 28, Hud.U.TEXT)
+	instruction.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	copy.add_child(instruction)
+	get_window().size_changed.connect(update_orientation)
+	update_orientation()
+
+func update_orientation():
+	var size = get_viewport().get_visible_rect().size
+	rotation_notice.visible = size.y > size.x
+	touch_points.clear()
+	touch_surface = ""
+	acc = 0.0
 
 func fullscreen() -> bool:
 	return DisplayServer.window_get_mode() in [DisplayServer.WINDOW_MODE_FULLSCREEN, DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN]
@@ -150,7 +197,7 @@ func load_map(zone: int):
 	world.queue_free()
 	world = World.new()
 	add_child(world)
-	world.setup(sim, zone)
+	world.setup(sim, zone, mobile)
 	world.set_menu(false)
 	edge_job = ""
 	transfer_target = ""
@@ -302,6 +349,13 @@ func command(cmd: String, arg = null):
 		"street_between": road_begin(Model.F.anchor(sim.s, arg[0]), Model.F.anchor(sim.s, arg[1]))
 		"street_confirm": road_click(world.road_end if world.road_end >= 0 else world.hover, true)
 		"street_end": world.build_tool = "";world.road_start = -1;world.road_end = -1
+		"build_cancel":
+			world.build_tool = "";world.hover = -1;world.edge_shift = 0
+		"build_preview_confirm":
+			if world.build_tool not in ["", "street"] and world.has_tile(world.hover):
+				place(world.hover, posmod(Valley.intake(world.hover) + world.edge_shift, 6))
+		"build_rotate":
+			if world.build_tool == "levee": world.edge_shift = (world.edge_shift + 1) % 6
 		"lesson_toggle": sim.s.lesson_hidden = true;hud.notify("已收起田课。按 J 可再次打开。")
 		"lesson_open":
 			if dialog_key != "": close_modal()
@@ -493,7 +547,7 @@ func command(cmd: String, arg = null):
 			result = sim.field_action(arg[0], arg[1])
 			if result == "": hud.notify("农事安排已生效。")
 		"tool":
-			hud.panel_key = "";edge_job = "";world.selected = -1;world.edge_shift = 0;world.build_tool = arg
+			hud.panel_key = "";edge_job = "";world.selected = -1;world.hover = -1;world.edge_shift = 0;world.build_tool = arg
 		"place_here":
 			world.build_tool = arg[0];place(arg[1], Valley.intake(arg[1]))
 			if world.build_tool != "": world.build_tool = ""
@@ -545,7 +599,7 @@ func sim_step():
 	refresh()
 
 func _process(dt: float):
-	if not is_instance_valid(hud.stage): return
+	if not is_instance_valid(hud.stage) or (mobile and rotation_notice.visible): return
 	if hud.toast_time > 0:
 		hud.toast_time -= dt
 		if hud.toast_time <= 0: hud.update_status()
@@ -568,7 +622,85 @@ func pan_view(direction: Vector2, dt: float):
 		return
 	world.pan(direction * dt * world.zoom * 0.64)
 
+func touch_target(point: Vector2) -> String:
+	if not playing or dialog_key != "" or rotation_notice.visible: return ""
+	if hud.panel_key == "study" and is_instance_valid(hud.research_view):
+		return "research" if hud.research_view.graph.get_global_rect().has_point(point) else ""
+	return "world" if not hud.blocks_map_touch(point) else ""
+
+func handle_touch(event: InputEvent) -> bool:
+	if event is InputEventMouse and event.device == InputEvent.DEVICE_ID_EMULATION:
+		if event is InputEventMouseButton and event.pressed:
+			suppress_touch_mouse = touch_target(event.position) != ""
+		var suppress = suppress_touch_mouse
+		if event is InputEventMouseButton and not event.pressed: suppress_touch_mouse = false
+		return suppress
+	if event is InputEventScreenTouch and event.device != InputEvent.DEVICE_ID_EMULATION:
+		if event.pressed:
+			var target = touch_target(event.position)
+			if touch_points.is_empty():
+				if target == "": return false
+				touch_surface = target
+				touch_origin = event.position
+				touch_moved = false
+			elif target != touch_surface or touch_points.size() >= 2:
+				return false
+			else:
+				touch_moved = true
+			touch_points[event.index] = event.position
+			return true
+		if not touch_points.erase(event.index): return false
+		if touch_points.is_empty():
+			if not touch_moved and not event.canceled and touch_target(event.position) == touch_surface:
+				if touch_surface == "world": tap_map(event.position)
+				else: hud.research_view.tap_touch(event.position)
+			touch_surface = ""
+		return true
+	if event is not InputEventScreenDrag or not touch_points.has(event.index): return false
+	if dialog_key != "" or (touch_surface == "research" and not is_instance_valid(hud.research_view)):
+		touch_points.clear()
+		return true
+	var previous: Vector2 = touch_points[event.index]
+	touch_points[event.index] = event.position
+	var movement: Vector2 = event.position - previous
+	var ratio = 1.0
+	if touch_points.size() == 2:
+		var fingers = touch_points.keys()
+		var other: Vector2 = touch_points[fingers[0] if fingers[1] == event.index else fingers[1]]
+		ratio = event.position.distance_to(other) / maxf(1.0, previous.distance_to(other))
+		if event.position.distance_to(other) < 12.0: ratio = 1.0
+		movement *= 0.5
+	elif not touch_moved:
+		movement = event.position - touch_origin
+		touch_moved = movement.length() >= 9.0
+	if touch_moved:
+		if touch_surface == "world":
+			world.target_zoom = clampf(world.target_zoom / maxf(0.65, ratio), 6.2, 34.0)
+			world.pan(-movement * world.zoom / get_viewport().get_visible_rect().size.y)
+		else:
+			hud.research_view.move_touch(movement, ratio, event.position)
+	return true
+
+func tap_map(point: Vector2):
+	var id = world.pick(point)
+	if id < 0: return
+	if world.build_tool == "street":
+		if mobile and world.road_start >= 0:
+			if Model.Roads.passable(sim.s, id):
+				world.road_end = id
+				refresh()
+		else: road_click(id)
+	elif world.build_tool != "":
+		if mobile:
+			world.hover = id
+			refresh()
+		else: place(id, posmod(Valley.intake(id) + world.edge_shift, 6))
+	else: select(id)
+
 func _input(event: InputEvent):
+	if mobile and handle_touch(event):
+		get_viewport().set_input_as_handled()
+		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_MIDDLE and not event.pressed: drag = false
 	if not playing or not event is InputEventKey or not event.pressed: return
 	if dialog_key not in ["", "pause", "debug_console"]: return
@@ -615,12 +747,7 @@ func _unhandled_input(event: InputEvent):
 			MOUSE_BUTTON_WHEEL_DOWN: world.wheel(1)
 			MOUSE_BUTTON_RIGHT:
 				world.build_tool = "";hud.panel_key = "";select(-1);refresh(true)
-			MOUSE_BUTTON_LEFT:
-				var id = world.pick(event.position)
-				if id < 0: return
-				if world.build_tool == "street": road_click(id)
-				elif world.build_tool != "": place(id, posmod(Valley.intake(id) + world.edge_shift, 6))
-				else: select(id)
+			MOUSE_BUTTON_LEFT: tap_map(event.position)
 
 func _notification(what: int):
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

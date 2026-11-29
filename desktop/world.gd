@@ -61,7 +61,7 @@ var atmosphere = 0.0
 func has_tile(id: int) -> bool:
 	return V.on_map(sim.s, map_id, id)
 
-func setup(model, zone: int = 0):
+func setup(model, zone: int = 0, mobile: bool = false):
 	sim = model
 	map_id = zone
 	map_bounds = V.bounds(zone)
@@ -81,7 +81,7 @@ func setup(model, zone: int = 0):
 	earth.set_shader_parameter("dryland", 1.0 if terrain_region == 1 else (0.58 if terrain_region == 5 else 0.0))
 	earth.set_shader_parameter("highland", 1.0 if terrain_region == 3 else (0.42 if terrain_region == 5 else 0.0))
 	earth.set_shader_parameter("meadow", preload("res://art/floodplain-grass.png"))
-	add_child(L.terrain(zone).bake(earth))
+	add_child(L.terrain(zone, mobile).bake(earth))
 	water_material.shader = preload("res://water.gdshader")
 	water_material.set_shader_parameter("estuary", 1.0 if terrain_region == 4 else 0.0)
 	add_child(L.river_mesh(zone).bake(water_material))
@@ -90,7 +90,7 @@ func setup(model, zone: int = 0):
 	buildings.set_shader_parameter("reed_roof", preload("res://art/reed-thatch.png"))
 	rice_material = Foliage.material(preload("res://art/rice-clump.png"), true)
 	rice_material.set_shader_parameter("rice", true)
-	var scenery = L.backdrop(woods, zone).bake(solid)
+	var scenery = L.backdrop(woods, zone, mobile).bake(solid)
 	add_child(scenery)
 	Foliage.record_clearances(woods)
 	for texture in [preload("res://art/valley-elm.png"), preload("res://art/river-willow.png")]:
@@ -115,8 +115,8 @@ func setup(model, zone: int = 0):
 	sun.light_energy = 0.83
 	sun.shadow_opacity = 0.7
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 75
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	sun.directional_shadow_max_distance = 48 if mobile else 75
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if mobile else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	sun.shadow_bias = 0.045
 	add_child(sun)
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL

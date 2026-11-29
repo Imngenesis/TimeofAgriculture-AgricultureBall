@@ -126,12 +126,12 @@ static func depth(key: String, table: Dictionary, included: Array, memo: Diction
 func setup(h, target: String = "", crop: String = ""):
 	hud = h
 	model = h.sim
-	add_theme_constant_override("separation", 10)
+	add_theme_constant_override("separation", 5 if h.game.mobile else 10)
 	branch = h.research_camera.get("branch", "")
 	local_view = h.research_camera.get("local", false)
 
 	var head = U.box(false, 10);add_child(head)
-	head.add_child(h.title_label("农学科技树", 29))
+	head.add_child(h.title_label("农学科技树", 24 if h.game.mobile else 29))
 	head.add_child(U.space())
 	bank = U.label("", 14, U.GOLD);head.add_child(bank)
 	academy = h.btn("前往农专", "academy");head.add_child(academy)
@@ -140,19 +140,20 @@ func setup(h, target: String = "", crop: String = ""):
 	head.add_child(h.btn("返回河谷", "closepanel"))
 	add_child(U.rule())
 
-	var body = U.box(false, 13)
+	var body = U.box(false, 6 if h.game.mobile else 13)
 	body.size_flags_vertical = Control.SIZE_EXPAND_FILL;add_child(body)
 	var sheet = PanelContainer.new()
-	sheet.custom_minimum_size.x = 306
+	sheet.custom_minimum_size.x = 246 if h.game.mobile else 306
 	sheet.add_theme_stylebox_override("panel", U.style(Color("#142722"), Color("#38554b"), 1, 5))
 	body.add_child(sheet)
-	var left = U.box(true, 8);U.inset(sheet, 12).add_child(left)
+	var left = U.box(true, 5 if h.game.mobile else 8);U.inset(sheet, 8 if h.game.mobile else 12).add_child(left)
 	topic_scroll = ScrollContainer.new()
 	topic_scroll.name = "TopicScroll"
 	topic_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	topic_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL;left.add_child(topic_scroll)
 	selected_action = U.button("", func(): hud.call_action("research", hud.tech_key), true)
 	selected_action.set_meta("command", "research")
+	if h.game.mobile: selected_action.custom_minimum_size.y = 42
 	left.add_child(selected_action)
 	left.add_child(U.rule())
 	var footer = U.box(false, 6);left.add_child(footer)
@@ -174,10 +175,14 @@ func setup(h, target: String = "", crop: String = ""):
 		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		b.tooltip_text = model.ERAS[era];ages.add_child(b)
 	var tools = U.box(false, 6);right.add_child(tools)
+	var search_row = tools
+	if h.game.mobile:
+		search_row = U.box(false, 6)
+		right.add_child(search_row)
 	filter_menu = OptionButton.new()
 	filter_menu.name = "ResearchBranch"
 	filter_menu.tooltip_text = "按分支或作物筛选"
-	filter_menu.custom_minimum_size.x = 150
+	filter_menu.custom_minimum_size = Vector2(147, 40) if h.game.mobile else Vector2(150, 0)
 	update_filters()
 	filter_menu.item_selected.connect(change_branch)
 	tools.add_child(filter_menu)
@@ -191,10 +196,11 @@ func setup(h, target: String = "", crop: String = ""):
 	search.text = h.research_camera.get("query", "")
 	search.text_changed.connect( func(_value): update_page())
 	search.text_submitted.connect( func(_value): locate_match())
-	tools.add_child(search)
+	search_row.add_child(search)
 	locate = U.button("定位", locate_match)
 	locate.set_meta("command", "map_search")
-	tools.add_child(locate)
+	if h.game.mobile: locate.custom_minimum_size.y = 40
+	search_row.add_child(locate)
 	for delta in [-1, 1]:
 		tools.add_child(U.button("缩小" if delta < 0 else "放大", scale_view.bind(delta)))
 
@@ -227,7 +233,7 @@ func setup(h, target: String = "", crop: String = ""):
 	legend.add_child(U.label("━ 必须", 13, U.GREEN))
 	legend.add_child(U.label("━ 择一必需", 13, ALTERNATIVE))
 	legend.add_child(U.label("┄ 辅助科技", 13, SUPPORT))
-	legend.add_child(U.label("WASD / 中键平移", 13, U.DIM))
+	legend.add_child(U.label("单指拖动" if h.game.mobile else "WASD / 中键平移", 13, U.DIM))
 	legend.add_child(U.space())
 	search_result = U.label("", 13, U.DIM)
 	legend.add_child(search_result)
@@ -253,6 +259,19 @@ func pan_keyboard(direction: Vector2, dt: float):
 
 func scale_view(direction: int):
 	graph.zoom = clampf(graph.zoom * pow(1.16, direction), graph.zoom_min, graph.zoom_max)
+
+func tap_touch(point: Vector2):
+	for key in nodes:
+		var button: Button = nodes[key].get_child(0)
+		if button.is_visible_in_tree() and button.get_global_rect().has_point(point):
+			select_topic(key, false)
+			return
+
+func move_touch(movement: Vector2, ratio: float, point: Vector2):
+	var local = point - graph.get_global_rect().position
+	var world_point = (graph.scroll_offset + local) / graph.zoom
+	graph.zoom = clampf(graph.zoom * ratio, graph.zoom_min, graph.zoom_max)
+	graph.scroll_offset = world_point * graph.zoom - local - movement
 
 func update_filters():
 	var choices = [""] + LANES + C.NAMES.filter(func(crop): return R.discovered(model.s, crop))
