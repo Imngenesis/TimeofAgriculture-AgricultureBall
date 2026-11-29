@@ -109,49 +109,63 @@ const Features = {
 };
 
 const Preloader = /** @constructor */ function () { // eslint-disable-line no-unused-vars
-	function getTrackedResponse(response, load_status) {
-		function onloadprogress(reader, controller) {
-			return reader.read().then(function (result) {
-				if (load_status.done) {
-					return Promise.resolve();
-				}
-				if (result.value) {
-					controller.enqueue(result.value);
-					load_status.loaded += result.value.length;
-				}
-				if (!result.done) {
-					return onloadprogress(reader, controller);
-				}
-				load_status.done = true;
-				return Promise.resolve();
-			});
-		}
+	const DOWNLOAD_IDLE_MS = 22000;
+
+	function getTrackedResponse(response, status, transfer) {
 		const reader = response.body.getReader();
 		return new Response(new ReadableStream({
-			start: function (controller) {
-				onloadprogress(reader, controller).then(function () {
-					controller.close();
-				});
+			async pull(controller) {
+				try {
+					const { done, value } = await reader.read();
+					if (done) {
+						transfer.clearTimeout();
+						status.done = true;
+						controller.close();
+						return;
+					}
+					transfer.resetTimeout();
+					status.loaded += value.length;
+					controller.enqueue(value);
+				} catch (error) {
+					transfer.clearTimeout();
+					controller.error(transfer.errorFor(error));
+				}
+			},
+			cancel(reason) {
+				transfer.clearTimeout();
+				return reader.cancel(reason);
 			},
 		}), { headers: response.headers });
 	}
 
-	function loadFetch(file, tracker, fileSize, raw) {
-		tracker[file] = {
-			total: fileSize || 0,
-			loaded: 0,
-			done: false,
+	async function loadFetch(file, tracker, fileSize, raw) {
+		const status = { total: fileSize || 0, loaded: 0, done: false };
+		tracker[file] = status;
+		const abort = new AbortController();
+		let timer;
+		const transfer = {
+			clearTimeout() { clearTimeout(timer); },
+			resetTimeout() {
+				transfer.clearTimeout();
+				timer = setTimeout(() => abort.abort(), DOWNLOAD_IDLE_MS);
+			},
+			errorFor(error) {
+				return abort.signal.aborted ? new Error(`${file}：${DOWNLOAD_IDLE_MS / 1000} 秒没有收到数据`) : error;
+			},
 		};
-		return fetch(file).then(function (response) {
-			if (!response.ok) {
-				return Promise.reject(new Error(`Failed loading file '${file}'`));
-			}
-			const tr = getTrackedResponse(response, tracker[file]);
-			if (raw) {
-				return Promise.resolve(tr);
-			}
-			return tr.arrayBuffer();
-		});
+		transfer.resetTimeout();
+
+		try {
+			const response = await fetch(file, { signal: abort.signal });
+			if (!response.ok) throw new Error(`${file}：HTTP ${response.status}`);
+			if (!response.body) throw new Error(`${file}：未收到文件数据`);
+			transfer.resetTimeout();
+			const tracked = getTrackedResponse(response, status, transfer);
+			return raw ? tracked : await tracked.arrayBuffer();
+		} catch (error) {
+			transfer.clearTimeout();
+			throw transfer.errorFor(error);
+		}
 	}
 
 	function retry(func, attempts = 1) {
@@ -168,7 +182,7 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 		return func().catch(onerror);
 	}
 
-	const DOWNLOAD_ATTEMPTS_MAX = 4;
+	const DOWNLOAD_ATTEMPTS_MAX = 2;
 	const loadingFiles = {};
 	const lastProgress = { loaded: 0, total: 0 };
 	let progressFunc = null;
@@ -211,7 +225,10 @@ const Preloader = /** @constructor */ function () { // eslint-disable-line no-un
 	};
 
 	this.loadPromise = function (file, fileSize, raw = false) {
-		return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX);
+		return retry(loadFetch.bind(null, file, loadingFiles, fileSize, raw), DOWNLOAD_ATTEMPTS_MAX).catch(function (error) {
+			loadingFiles[file].done = true;
+			throw error;
+		});
 	};
 
 	this.preloadedFiles = [];
@@ -525,7 +542,7 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 	 * @param {string} loadPath
 	 * @param {Response} response
 	 */
-	Config.prototype.getModuleConfig = function (loadPath, response) {
+	Config.prototype.getModuleConfig = function (loadPath, response, onWasmError) {
 		let r = response;
 		const gdext = this.gdextensionLibs;
 		return {
@@ -539,13 +556,10 @@ const InternalConfig = function (initConfig) { // eslint-disable-line no-unused-
 				function done(result) {
 					onSuccess(result['instance'], result['module']);
 				}
-				if (typeof (WebAssembly.instantiateStreaming) !== 'undefined') {
-					WebAssembly.instantiateStreaming(Promise.resolve(r), imports).then(done);
-				} else {
-					r.arrayBuffer().then(function (buffer) {
-						WebAssembly.instantiate(buffer, imports).then(done);
-					});
-				}
+				const instantiate = typeof WebAssembly.instantiateStreaming === 'function'
+					? WebAssembly.instantiateStreaming(r, imports)
+					: r.arrayBuffer().then(buffer => WebAssembly.instantiate(buffer, imports));
+				instantiate.then(done).catch(onWasmError);
 				r = null;
 				return {};
 			},
@@ -709,28 +723,16 @@ const Engine = (function () {
 					Engine.load(basePath, this.config.fileSizes[`${basePath}.wasm`]);
 				}
 				const me = this;
-				function doInit(promise) {
-					// Care! Promise chaining is bogus with old emscripten versions.
-					// This caused a regression with the Mono build (which uses an older emscripten version).
-					// Make sure to test that when refactoring.
-					return new Promise(function (resolve, reject) {
-						promise.then(function (response) {
-							const cloned = new Response(response.clone().body, { 'headers': [['content-type', 'application/wasm']] });
-							Godot(me.config.getModuleConfig(loadPath, cloned)).then(function (module) {
-								const paths = me.config.persistentPaths;
-								module['initFS'](paths).then(function (err) {
-									me.rtenv = module;
-									if (me.config.unloadAfterInit) {
-										Engine.unload();
-									}
-									resolve();
-								});
-							});
-						});
-					});
-				}
 				preloader.setProgressFunc(this.config.onProgress);
-				initPromise = doInit(loadPromise);
+				initPromise = loadPromise.then(async function (response) {
+					const wasm = new Response(response.body, { headers: { 'content-type': 'application/wasm' } });
+					const module = await new Promise((resolve, reject) => {
+						Godot(me.config.getModuleConfig(loadPath, wasm, reject)).then(resolve, reject);
+					});
+					await module['initFS'](me.config.persistentPaths);
+					me.rtenv = module;
+					if (me.config.unloadAfterInit) Engine.unload();
+				});
 				return initPromise;
 			},
 
