@@ -9,7 +9,7 @@ var previous_folder = ""
 
 func use_version_folder(previous: String = "user://"):
 	previous_folder = previous
-	folder = previous.path_join("v1.22.1") + "/"
+	folder = previous.path_join("v1.22.5") + "/"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(folder))
 
 func put(slot: String, state: Dictionary) -> bool:
@@ -35,6 +35,7 @@ func read(slot: String) -> Dictionary:
 	var locations = [folder]
 
 	if previous_folder != "" and slot in ["campaign", "chapter"] and not FileAccess.file_exists(folder + slot + ".bin") and not FileAccess.file_exists(folder + slot + ".bin.bak"):
+		locations.append(previous_folder.path_join("v1.22.1") + "/")
 		locations.append(previous_folder.path_join("v1.22") + "/")
 		locations.append(previous_folder.path_join("v1.21") + "/")
 		locations.append(previous_folder.path_join("v1.20.2") + "/")
