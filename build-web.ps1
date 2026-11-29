@@ -22,6 +22,8 @@ foreach ($name in "index.html", "index.wasm", "index.pck", "index.js") {
     }
 }
 $launcher = Join-Path $PSScriptRoot "tools/web"
+& python (Join-Path $launcher "prepare_web.py") $build
+if ($LASTEXITCODE -ne 0) { throw "Web launcher preparation failed." }
 foreach ($name in "serve_game.py", "启动网页版.cmd") {
     Copy-Item -LiteralPath (Join-Path $launcher $name) -Destination $build -Force
 }
